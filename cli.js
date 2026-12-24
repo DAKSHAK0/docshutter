@@ -53,12 +53,17 @@ async function rejectLink(path, optional = false) {
 // Preserve source line numbers and adjacency for both image and heading lookup.
 function guideLines(markdown) {
   let fence
+  let canIndent = true
   return markdown.split(/\r?\n/).map(line => {
     const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
     if (fence) {
       if (marker && marker[1].startsWith(fence) && /^[ \t]*$/.test(marker[2])) fence = undefined
       return ''
     }
+    // A blank line or the start of the guide can introduce indented code.
+    // Stay in it until dedent, but keep indented images directly under real steps.
+    if (canIndent && line.startsWith('    ')) return ''
+    canIndent = !line.trim()
     // A backtick fence cannot have a backtick in its info string.
     if (!marker || (marker[1][0] === '`' && marker[2].includes('`'))) return line
     fence = marker[1]

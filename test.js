@@ -415,3 +415,24 @@ test('a fenced-only screenshot cannot authorize an approval, even without a clos
     assert.match(run(2, '--approve'), /expected one export.png/)
   }
 })
+
+test('indented examples leave the four-space image under step 10 visible', t => {
+  const { cwd, run } = fixture(t)
+  const doc = join(cwd, 'docs/export.md')
+  const lines = [
+    '# Weekly exports', '', 'The handbook template uses this Markdown.', '',
+    '    1. Select a file type.', '       ![Template](export.png)',
+    '10. Choose **Export CSV** to download the weekly report.',
+    '    ![Weekly report](export.png)'
+  ]
+  writeFileSync(doc, lines.join('\r\n'))
+  assert.match(run(0), /OK docs\/export.md:7 10\. Choose/)
+  writeFileSync(doc, [...lines, '11. Repeat.', '    ![Again](export.png)'].join('\n'))
+  assert.match(run(2, '--approve'), /expected one export.png/)
+})
+
+test('an indented example at the start of a guide cannot authorize approval', t => {
+  const { cwd, run } = fixture(t)
+  writeFileSync(join(cwd, 'docs/export.md'), '    1. Example.\n    ![Sample](export.png)\n')
+  assert.match(run(2, '--approve'), /expected one export.png/)
+})

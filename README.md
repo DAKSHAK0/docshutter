@@ -208,9 +208,12 @@ each image and update the prose separately. Normal checks never update approvals
   Use one PNG per mapping. The line matcher expects a single numbered step
   and a standalone image as above. Top-level backtick and tilde fences
   (up to three leading spaces) hide example images and headings from the
-  checker. An unclosed fence hides the rest of the guide. Two matching
-  images outside fences still fail validation. Nested Markdown containers
-  and indented code blocks are outside this line matcher’s scope.
+  checker. An unclosed fence hides the rest of the guide. At the start of a
+  guide or after a blank line, four or more spaces indent a code example
+  until the next nonblank line with less indentation. An image directly
+  under a real numbered step can still have four spaces. Duplicate live
+  references fail validation. Nested Markdown containers and tab-indented
+  code are outside this line matcher’s scope.
   Changes outside the selected element can go unnoticed.
 
 ## License
