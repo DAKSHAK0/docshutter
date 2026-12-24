@@ -491,3 +491,76 @@ test('bundling leaves clean runs empty and cannot be combined with approval comm
   assert.match(run(2, '--init', 'docs/export.png', '--bundle'), /Usage/)
   assert.ok(!existsSync(join(cwd, 'drift-results')))
 })
+
+test('the sample move shows both steps even with no pixel drift', t => {
+  const { cwd, run } = fixture(t)
+  const prior = resolve('examples/previous')
+  const log = run(0, '--review-from', prior)
+  assert.match(log, /CASE weekly-export — guide changed · section changed · step text changed · pixels unchanged/)
+  const review = readFileSync(join(cwd, log.match(/Step review (.+)/)[1]), 'utf8')
+  assert.match(review, /docs\/orders.md:5[\s\S]*Orders › Weekly downloads[\s\S]*Select/)
+  assert.match(review, /docs\/export.md:4[\s\S]*Export a report[\s\S]*Choose/)
+  assert.ok(!review.includes('Compare screenshots'))
+})
+
+test('case IDs survive reversed order, swapped paths and a new local approval', t => {
+  const prior = fixture(t)
+  const current = fixture(t)
+  const [base] = JSON.parse(readFileSync('screenshots.json'))
+  const title = { ...base, id: 'title', selector: 'h2', doc: 'docs/title.md', image: 'title.png' }
+  for (const { cwd } of [prior, current]) {
+    writeFileSync(join(cwd, title.doc), '# Overview\n\n1. Read the title.\n   ![Title](title.png)\n')
+  }
+  writeFileSync(join(prior.cwd, 'screenshots.json'), JSON.stringify([base, title]))
+  prior.run(0, '--approve')
+  const before = readFileSync(join(prior.cwd, 'docs/export.png'))
+  const { cwd, run } = current
+  writeFileSync(join(cwd, 'screenshots.json'), JSON.stringify([
+    { ...base, id: title.id, selector: title.selector },
+    { ...title, id: base.id, selector: base.selector }
+  ]))
+  writeFileSync(join(cwd, title.doc), '# Downloads\n\n1. Click Download CSV.\n   ![Button](title.png)\n')
+  const html = join(cwd, 'site/reports.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+  run(0, '--approve')
+  run(0)
+  const after = readFileSync(join(cwd, 'docs/title.png'))
+  const log = run(1, '--review-from', prior.cwd)
+  assert.match(log, /CASE title .*pixels unchanged/)
+  assert.match(log, /CASE weekly-export .*pixels changed/)
+  const dir = join(cwd, 'drift-results', readdirSync(join(cwd, 'drift-results'))[0])
+  assert.match(readFileSync(join(dir, 'step-review.md'), 'utf8'), /docs\/title.md:3[\s\S]*\(docs\/title\/report.html\)/)
+  assert.deepEqual(readFileSync(join(dir, 'docs/title/before.png')), before)
+  assert.deepEqual(readFileSync(join(dir, 'docs/title/after.png')), after)
+  assert.deepEqual(readFileSync(join(prior.cwd, 'docs/export.png')), before)
+  assert.deepEqual(readFileSync(join(cwd, 'docs/title.png')), after)
+})
+
+test('review rejects ambiguous or unmatched IDs without guessing or writing', t => {
+  const prior = fixture(t)
+  const { cwd, run } = fixture(t)
+  const config = join(prior.cwd, 'screenshots.json')
+  const [base] = JSON.parse(readFileSync(config))
+  const review = ['--review-from', prior.cwd]
+  writeFileSync(config, JSON.stringify([{ ...base, id: undefined }]))
+  assert.match(run(2, ...review), /Previous .*requires an id/)
+  writeFileSync(config, JSON.stringify([{ ...base, id: 'other' }]))
+  assert.match(run(2, ...review), /current only: weekly-export, previous only: other/)
+  writeFileSync(join(prior.cwd, base.doc), '\n3. Repeat.\n   ![Again](repeat.png)\n', { flag: 'a' })
+  writeFileSync(config, JSON.stringify([base, { ...base, image: 'repeat.png' }]))
+  assert.match(run(2, ...review), /Previous duplicate id weekly-export/)
+  assert.match(run(2, ...review, '--approve'), /Usage/)
+  assert.ok(!existsSync(join(cwd, 'drift-results')))
+  writeFileSync(join(cwd, 'screenshots.json'), JSON.stringify([{ ...base, id: undefined }]))
+  assert.match(run(2, ...review), /Current .*requires an id/)
+  run(0)
+})
+
+test('a corrupt previous approval names its checkout and cannot produce a clean review', t => {
+  const prior = fixture(t)
+  const { cwd, run } = fixture(t)
+  const image = join(prior.cwd, 'docs/export.png')
+  writeFileSync(image, 'broken')
+  assert.ok(run(2, '--review-from', prior.cwd).includes('Invalid approved PNG ' + image))
+  assert.ok(!existsSync(join(cwd, 'drift-results')))
+})

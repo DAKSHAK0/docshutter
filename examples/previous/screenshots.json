@@ -1,0 +1,9 @@
+[
+  {
+    "id": "weekly-export",
+    "doc": "docs/orders.md",
+    "image": "weekly.png",
+    "route": "/reports.html",
+    "selector": "#export"
+  }
+]

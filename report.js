@@ -120,8 +120,9 @@ export function sectionAt(lines, stepLine) {
     while (headings.length && headings.at(-1).level >= level) headings.pop()
     headings.push({ level, title, line: i + 1 })
   }
-  if (!headings.length) return 'No preceding heading'
-  return headings.map(h => h.title).join(' › ') + ' (line ' + headings.at(-1).line + ')'
+  const sectionTitle = headings.map(h => h.title).join(' › ') || 'No preceding heading'
+  const section = headings.length ? sectionTitle + ' (line ' + headings.at(-1).line + ')' : sectionTitle
+  return { sectionTitle, section }
 }
 
 export function prSummary(changes, incomplete) {
@@ -137,6 +138,23 @@ export function prSummary(changes, incomplete) {
     lines.push('## `' + entry.doc + ':' + entry.line + '`', '',
       '    ' + entry.section, '    ' + entry.step, '',
       '`' + entry.path + '` · ' + summary, '', links.join(' · '), '')
+  }
+  return lines.join('\n')
+}
+
+export function stepReview(reviews) {
+  const lines = ['# Documentation step review', '',
+    'Previous approved PNGs compared with current local captures.', '']
+  for (const { old, entry, summary, changed } of reviews) {
+    lines.push('## `' + entry.id + '` · ' + summary, '')
+    for (const [label, source] of [['Before', old], ['After', entry]]) {
+      lines.push('**' + label + '** · `' + source.doc + ':' + source.line + '`', '',
+        '    ' + source.section, '    ' + source.step, '')
+    }
+    if (changed) {
+      const folder = entry.path.slice(0, -4).split('/').map(encodeURIComponent).join('/')
+      lines.push('[Compare screenshots](' + folder + '/report.html)', '')
+    }
   }
   return lines.join('\n')
 }

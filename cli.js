@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { bundleSection, htmlBundle, htmlReport, prSummary, sectionAt } from './report.js'
+import { bundleSection, htmlBundle, htmlReport, prSummary, sectionAt, stepReview } from './report.js'
 import { initialize } from './initialize.js'
 
 const origin = 'http://fixture.test'
@@ -71,20 +71,20 @@ function guideLines(markdown) {
   })
 }
 
-async function locate({ doc, image, route, selector }) {
+async function locate({ id, doc, image, route, selector }, root) {
   if (typeof doc !== 'string' || !/^docs\/[\w-]+(?:[ /][\w-]+)*\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
       !/^\/[\w-]+\.html$/.test(route) || typeof selector !== 'string' || !selector.trim()) {
     throw Error('Invalid screenshot entry: ' + JSON.stringify({ doc, image, route, selector }))
   }
   // Check each component before descending into a nested guide.
-  let current = ''
+  let current = root
   for (const part of doc.split('/')) {
-    current = posix.join(current, part)
+    current = join(current, part)
     await rejectLink(current)
   }
   const path = posix.join(posix.dirname(doc), image)
-  await rejectLink(path, true)
-  const lines = guideLines(await readFile(doc, 'utf8'))
+  await rejectLink(join(root, path), true)
+  const lines = guideLines(await readFile(join(root, doc), 'utf8'))
   const matches = []
   for (const [i, line] of lines.entries()) {
     if (line.trim().match(/^!\[[^\]]*\]\(([^)]+)\)$/)?.[1] === image) matches.push(i)
@@ -95,7 +95,8 @@ async function locate({ doc, image, route, selector }) {
     throw Error(doc + ': expected one ' + image + ' directly below a numbered step')
   }
   // The zero-based image index equals the one-based preceding step line.
-  return { doc, line: index, step, section: sectionAt(lines, index), label: doc + ':' + index + ' ' + step, path, route, selector }
+  return { id, doc, line: index, step, ...sectionAt(lines, index),
+    label: doc + ':' + index + ' ' + step, path, route, selector }
 }
 
 async function capture(browser, entry) {
@@ -123,8 +124,8 @@ function decode(bytes, source) {
   }
 }
 
-function compare(before, after, entry) {
-  const a = decode(before, 'approved PNG ' + entry.path)
+function compare(before, after, entry, baseline = entry.path) {
+  const a = decode(before, 'approved PNG ' + baseline)
   const b = decode(after, 'capture PNG for ' + entry.route + ' ' + entry.selector)
   const beforeSize = a.width + '×' + a.height
   const afterSize = b.width + '×' + b.height
@@ -177,18 +178,59 @@ async function readBaseline(path) {
   }
 }
 
+async function loadEntries(root, side) {
+  const manifest = join(root, 'screenshots.json')
+  if (side) await rejectLink(manifest)
+  const config = JSON.parse(await readFile(manifest, 'utf8'))
+  if (!Array.isArray(config) || !config.length) throw Error('Expected a nonempty list')
+  const entries = await Promise.all(config.map(item => locate(item, root)))
+  if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
+  if (side) {
+    const ids = new Set()
+    for (const { id, doc } of entries) {
+      if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+        throw Error(side + ' ' + doc + ': --review-from requires an id using letters, digits, _ or -')
+      }
+      if (ids.has(id)) throw Error(side + ' duplicate id ' + id + ' in ' + doc)
+      ids.add(id)
+    }
+  }
+  return entries
+}
+
+async function createRun() {
+  await mkdir('drift-results', { recursive: true })
+  return mkdtemp('drift-results/run-')
+}
+
+function reviewSummary(old, entry, difference) {
+  const labels = []
+  if (old.doc !== entry.doc) labels.push('guide changed')
+  if (old.sectionTitle !== entry.sectionTitle) labels.push('section changed')
+  if (old.step !== entry.step) labels.push('step text changed')
+  labels.push(difference?.summary ?? 'pixels unchanged')
+  return labels.join(' · ')
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const bundle = args.length === 1 && args[0] === '--bundle'
   const approve = args.length === 1 && args[0] === '--approve'
   const init = args.length === 2 && args[0] === '--init'
-  if (args.length && !approve && !init && !bundle) {
-    throw Error('Usage: node cli.js [--bundle | --init docs/name.png | --approve]')
+  const previousRoot = args.length === 2 && args[0] === '--review-from' && !args[1].startsWith('-') && args[1]
+  if (args.length && !previousRoot && !approve && !init && !bundle) {
+    throw Error('Usage: node cli.js [--review-from DIR | --bundle | --init docs/name.png | --approve]')
   }
-  const config = JSON.parse(await readFile('screenshots.json', 'utf8'))
-  if (!Array.isArray(config) || !config.length) throw Error('Expected a nonempty list')
-  const entries = await Promise.all(config.map(locate))
-  if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
+  const entries = await loadEntries('.', previousRoot && 'Current')
+  const previous = new Map()
+  if (previousRoot) {
+    for (const entry of await loadEntries(previousRoot, 'Previous')) previous.set(entry.id, entry)
+    const ids = new Set(entries.map(entry => entry.id))
+    const unmatched = [...ids].filter(id => !previous.has(id)).map(id => 'current only: ' + id)
+      .concat([...previous.keys()].filter(id => !ids.has(id)).map(id => 'previous only: ' + id))
+    if (unmatched.length) throw Error('--review-from requires matching IDs (' + unmatched.join(', ') + ')')
+  }
+  const reviews = []
   const selected = init ? entries.filter(e => e.path === args[1]) : entries
   if (!selected.length) throw Error('No mapping for ' + args[1])
   const browser = await chromium.launch()
@@ -212,17 +254,26 @@ async function main() {
           approvals.push({ path: entry.path, after })
           continue
         }
-        const before = await readBaseline(entry.path)
-        const difference = compare(before, after, entry)
+        const old = previous.get(entry.id)
+        const baseline = old && join(previousRoot, old.path)
+        const before = old
+          ? await readFile(baseline).catch(error => {
+              throw Error('Cannot read previous approval for ' + old.id + ': ' + error.message)
+            })
+          : await readBaseline(entry.path)
+        const difference = compare(before, after, entry, baseline)
+        if (old) {
+          const summary = reviewSummary(old, entry, difference)
+          console.log('CASE', entry.id, '—', summary, '\n  Before:', old.label, '·', old.section,
+            '\n  After:', entry.label, '·', entry.section)
+          reviews.push({ old, entry, summary, changed: !!difference })
+        }
         if (!difference) {
           console.log('OK', entry.label)
           continue
         }
         details ??= await rendererDetails(browser)
-        if (!output) {
-          await mkdir('drift-results', { recursive: true })
-          output = await mkdtemp('drift-results/run-')
-        }
+        output ??= await createRun()
         const folder = entry.path.slice(0, -4)
         const dir = join(output, folder)
         await mkdir(dir, { recursive: true })
@@ -257,6 +308,12 @@ async function main() {
     }
   } finally {
     await browser.close()
+  }
+  if (previousRoot && process.exitCode !== 2) {
+    output ??= await createRun()
+    const file = join(output, 'step-review.md')
+    await writeFile(file, stepReview(reviews))
+    console.log('Step review', file)
   }
   if (changes.length) {
     const path = join(output, 'pr-summary.md')

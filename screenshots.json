@@ -1,5 +1,6 @@
 [
   {
+    "id": "weekly-export",
     "doc": "docs/export.md",
     "image": "export.png",
     "route": "/reports.html",

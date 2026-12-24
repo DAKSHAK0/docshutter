@@ -29,6 +29,38 @@ Expected check output after the npm header
 OK docs/export.md:4 2. Choose **Export CSV** to download the weekly report.
 ```
 
+### One-minute demo · follow a moved instruction
+
+**Follow one screenshot across a guide rewrite and see whether the UI changed too.**
+After quickstart, compare the [previous Orders guide](examples/previous/docs/orders.md)
+with the [current export guide](docs/export.md).
+
+```sh
+npm run check -- --review-from examples/previous
+```
+
+```text
+CASE weekly-export — guide changed · section changed · step text changed · pixels unchanged
+  Before: docs/orders.md:5 1. Select **Export CSV** for this week's orders. · Orders › Weekly downloads (line 3)
+  After: docs/export.md:4 2. Choose **Export CSV** to download the weekly report. · Export a report (line 1)
+```
+
+Open the printed `step-review.md` for the before and after for each case in
+current mapping order. The move alone exits 0. To see real drift too, run the button
+rename below and repeat the review before restoring the label. It exits 1
+and links to the visual comparison.
+
+For your own project, pass the root of an older local checkout containing
+`screenshots.json`, guides and approved PNGs. Give each mapping the same
+stable `id` in both versions (ASCII letters, digits, underscore or hyphen).
+This mode requires identical sets of unique IDs. Missing, duplicate or
+unmatched IDs exit 2. It never guesses from filenames or order. The review
+compares **previous approved pixels to current Playwright captures**.
+It reads no previous site code and writes no approvals. Keep running the
+normal check for current approvals. IDs remain optional for normal checks.
+Step text includes numbering and Markdown formatting. Line shifts alone
+do not count as wording or heading changes.
+
 ### Before and after · review a renamed button
 
 The guide tells readers to choose **Export CSV**. In a fresh sample copy,
@@ -110,9 +142,10 @@ npm run check
 
 [Screenery’s PR comment workflow](https://www.screenery.dev/docs/pr-comments)
 can build a preview comment from a pushed gallery and its base channel.
-Docshutter compares local captures to the PNGs in your checkout and writes a
-section-by-section review beside the assets. The included CI workflow packages
-those files as an artifact on drift.
+Docshutter can follow a stable ID between two local checkouts and show
+the old and new Markdown steps alongside an independent pixel verdict.
+The included CI workflow runs the default check and packages
+its visual reports as an artifact on drift.
 
 ## Match the CI renderer
 
@@ -152,6 +185,7 @@ that same filename in the corresponding Markdown image.
 
 ```json
 {
+  "id": "weekly-export",
   "doc": "docs/export.md",
   "image": "export.png",
   "route": "/reports.html",
