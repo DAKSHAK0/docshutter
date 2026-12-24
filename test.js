@@ -278,3 +278,30 @@ test('two initializers publish exactly one complete winner', async t => {
   assert.deepEqual(readFileSync(target), candidates[winner])
   assert.ok(!readdirSync(dir).some(name => name.startsWith('.docshutter-init-')))
 })
+
+test('unsupported or denied hard links explain recovery without a write fallback', async t => {
+  const { cwd } = fixture(t)
+  const dir = join(cwd, 'docs')
+  const existing = join(dir, 'export.png')
+  const missing = join(dir, 'new.png')
+  const original = readFileSync(existing)
+  const candidate = PNG.sync.write(new PNG({ width: 1, height: 1, fill: true }))
+  const files = readdirSync(dir)
+  for (const code of ['EOPNOTSUPP', 'ENOTSUP', 'ENOSYS', 'EPERM', 'EACCES']) {
+    const hook = t.mock.method(fs, 'link', async () => {
+      throw Object.assign(new Error(code), { code })
+    })
+    for (const target of [missing, existing]) {
+      await assert.rejects(initialize(target, candidate), error => {
+        assert.ok(error.message.includes(target))
+        assert.ok(error.message.includes(code))
+        assert.match(error.message, /writable local filesystem that supports hard links/)
+        assert.match(error.message, /retry --init/)
+        return true
+      })
+    }
+    hook.mock.restore()
+    assert.deepEqual(readdirSync(dir), files)
+    assert.deepEqual(readFileSync(existing), original)
+  }
+})

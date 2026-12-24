@@ -12,7 +12,12 @@ export async function initialize(path, bytes) {
     if (!saved.equals(bytes)) throw Error('Incomplete staged PNG for ' + path)
     PNG.sync.read(saved)
     // A hard link publishes the complete file in one step and never replaces a winner.
-    await fs.link(staged, path)
+    await fs.link(staged, path).catch(error => {
+      if (!['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EPERM', 'EACCES'].includes(error.code)) throw error
+      throw Error('Cannot create a hard link for ' + path + ' (' + error.code + '). ' +
+        'Check permissions or move the checkout to a writable local filesystem that supports hard links, ' +
+        'then retry --init.', { cause: error })
+    })
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
   }
