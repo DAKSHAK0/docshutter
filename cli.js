@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 
@@ -57,7 +57,7 @@ async function locate({ doc, image, route, selector }) {
     throw Error(doc + ': expected one ' + image + ' directly below a numbered step')
   }
   // The zero-based image index equals the one-based preceding step line.
-  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path: join(dirname(doc), image), route, selector }
+  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path: posix.join(dirname(doc), image), route, selector }
 }
 
 async function capture(browser, entry) {
@@ -115,15 +115,29 @@ function annotate(entry, difference) {
     ',title=Screenshot drift::' + message)
 }
 
+async function readBaseline(path) {
+  try {
+    return await readFile(path)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    throw Error('Missing baseline ' + path + '. Restore a previous approval from version control. ' +
+      'For a new image, run npm run check -- --init ' + path)
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
-  if (args.length && (args.length !== 1 || args[0] !== '--approve')) {
-    throw Error('Usage: node cli.js [--approve]')
+  const approve = args.length === 1 && args[0] === '--approve'
+  const init = args.length === 2 && args[0] === '--init'
+  if (args.length && !approve && !init) {
+    throw Error('Usage: node cli.js [--init docs/name.png | --approve]')
   }
   const config = JSON.parse(await readFile('screenshots.json', 'utf8'))
   if (!Array.isArray(config) || !config.length) throw Error('Expected a nonempty list')
   const entries = await Promise.all(config.map(locate))
   if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
+  const selected = init ? entries.filter(e => e.path === args[1]) : entries
+  if (!selected.length) throw Error('No mapping for ' + args[1])
   const browser = await chromium.launch()
   const approvals = []
   let output, details
@@ -132,14 +146,20 @@ async function main() {
       details = await rendererDetails(browser)
       console.log(details.join('\n'))
     }
-    for (const entry of entries) {
+    for (const entry of selected) {
       try {
         const after = await capture(browser, entry)
-        if (args.length) {
+        if (init) {
+          // Exclusive creation also protects an approval added during capture.
+          await writeFile(entry.path, after, { flag: 'wx' })
+          console.log('CREATED', entry.path)
+          continue
+        }
+        if (approve) {
           approvals.push({ path: entry.path, after })
           continue
         }
-        const before = await readFile(entry.path)
+        const before = await readBaseline(entry.path)
         const difference = compare(before, after, entry)
         if (!difference) {
           console.log('OK', entry.label)
@@ -170,7 +190,10 @@ async function main() {
         if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, summary)
         process.exitCode ||= 1
       } catch (error) {
-        console.error('ERROR', entry.label, error.message)
+        const message = init && error.code === 'EEXIST'
+          ? 'Baseline already exists at ' + entry.path + '. No changes made.'
+          : error.message
+        console.error('ERROR', entry.label, message)
         process.exitCode = 2
       }
     }

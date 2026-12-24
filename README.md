@@ -83,8 +83,9 @@ docker run --rm --platform linux/amd64 -v "$PWD:/app" -v /app/node_modules -w /a
 ```
 
 This uses a temporary dependency volume and writes comparison reports to
-the checkout. For an intentional approval after review, replace
-`npm run check && npm test` inside that command with `npm run check -- --approve`.
+the checkout. Replace `npm run check && npm test` inside that command with
+`npm run check -- --init docs/name.png` to create one new mapped image, or
+`npm run check -- --approve` to replace all mapped baselines after review.
 Never approve simply to clear a platform mismatch.
 
 ## Map another screenshot
@@ -110,6 +111,23 @@ step from the line immediately above the unique image in [the guide](docs/export
 2. Choose **Export CSV** to download the weekly report.
    ![Weekly report export controls](export.png)
 ```
+
+### Create a missing baseline
+
+A missing PNG exits with code 2. Restore a previously approved image from
+version control if it was deleted. For a new mapping, run the command printed
+by the checker, substituting the mapped path for `docs/name.png`.
+
+```sh
+npm run check -- --init docs/name.png
+npm run check
+```
+
+The first command captures only that mapping and refuses to overwrite an
+existing file. Review the new PNG before committing it. The second command
+checks every mapping, including any unrelated drift.
+
+### Replace all baselines
 
 Run `npm run check -- --approve` only after reviewing intentional changes.
 The CLI captures every screenshot in memory before writing any approvals.
