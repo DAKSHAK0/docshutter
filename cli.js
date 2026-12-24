@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { htmlReport, prSummary, sectionAt } from './report.js'
+import { bundleSection, htmlBundle, htmlReport, prSummary, sectionAt } from './report.js'
 import { initialize } from './initialize.js'
 
 const origin = 'http://fixture.test'
@@ -179,10 +179,11 @@ async function readBaseline(path) {
 
 async function main() {
   const args = process.argv.slice(2)
+  const bundle = args.length === 1 && args[0] === '--bundle'
   const approve = args.length === 1 && args[0] === '--approve'
   const init = args.length === 2 && args[0] === '--init'
-  if (args.length && !approve && !init) {
-    throw Error('Usage: node cli.js [--init docs/name.png | --approve]')
+  if (args.length && !approve && !init && !bundle) {
+    throw Error('Usage: node cli.js [--bundle | --init docs/name.png | --approve]')
   }
   const config = JSON.parse(await readFile('screenshots.json', 'utf8'))
   if (!Array.isArray(config) || !config.length) throw Error('Expected a nonempty list')
@@ -195,7 +196,7 @@ async function main() {
   const approvals = []
   let output, details
   try {
-    if (process.env.GITHUB_ACTIONS === 'true' && !args.length) {
+    if (process.env.GITHUB_ACTIONS === 'true' && !approve && !init) {
       details = await rendererDetails(browser)
       console.log(details.join('\n'))
     }
@@ -238,7 +239,8 @@ async function main() {
           '![Approved](before.png)', '', '![Current](after.png)', ''
         ].join('\n'))
         await writeFile(join(dir, 'report.html'), htmlReport(entry, difference, details))
-        changes.push({ entry, summary, hasDiff: !!preview, folder })
+        const section = bundle ? bundleSection(entry, difference, before, after, changes.length) : undefined
+        changes.push({ entry, summary, hasDiff: !!preview, folder, section })
         console.log('DRIFT', entry.label, '—', summary, '\n ', dir + '/before.png', dir + '/after.png')
         if (preview) console.log(' ', dir + '/diff.png')
         console.log(' ', dir + '/report.md')
@@ -260,6 +262,11 @@ async function main() {
     const path = join(output, 'pr-summary.md')
     await writeFile(path, prSummary(changes, process.exitCode === 2))
     console.log('PR summary', path)
+    if (bundle && process.exitCode === 1) {
+      const file = join(output, 'review.html')
+      await writeFile(file, htmlBundle(changes, details))
+      console.log('Offline bundle', file)
+    }
   }
   // A failed capture must leave every approved image untouched.
   if (process.exitCode) return

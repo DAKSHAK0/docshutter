@@ -78,6 +78,27 @@ Keep the run directory intact when moving the summary. Its links are relative
 to the downloaded files and will not resolve if pasted alone into GitHub.
 The CLI makes no PR posts. A clean run leaves earlier reports in place.
 
+### Export one offline file
+
+With the button still renamed in the demo, run
+
+```sh
+npm run check -- --bundle
+```
+
+The command runs a fresh comparison and exits **1** for drift, as usual.
+Open the path printed after `Offline bundle` (for example,
+`drift-results/run-ABC123/review.html`). Copy just that file to another
+directory and open it in a browser. The index jumps to each changed step.
+The page embeds the original PNG bytes, any available diff and rendering
+details. It needs no server, scripts or adjacent files. Review its contents
+before sharing it.
+
+The regular reports are still written. A clean or incomplete check produces
+no bundle. Earlier runs are excluded. This option keeps the encoded images
+in memory, so use the regular directory for large reviews. It cannot be
+combined with `--init` or `--approve`.
+
 Undo the demo with
 
 ```sh

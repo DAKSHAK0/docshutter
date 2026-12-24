@@ -3,21 +3,25 @@ function escape(text) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-function figure(file, label, size) {
+function figure(file, label, size, images) {
+  const src = images ? 'data:image/png;base64,' + images[file].toString('base64') : file + '.png'
+  const image = images
+    ? `<img src="${src}" alt="${label}">`
+    : `<a href="${src}"><img src="${src}" alt="Open full-size ${label.toLowerCase()}"></a>`
   return `<figure>
     <figcaption>${label} <span>${size} px</span></figcaption>
-    <a href="${file}.png"><img src="${file}.png" alt="Open full-size ${label.toLowerCase()}"></a>
+    ${image}
   </figure>`
 }
 
-export function htmlReport(entry, { summary, preview, beforeSize, afterSize, bounds }, details) {
+function page(title, content, details, bundled = false) {
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Screenshot drift · ${escape(entry.doc)}:${entry.line}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${bundled ? 'data:' : "'self' file:"}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${escape(title)}</title>
 <style>
 * { box-sizing: border-box }
 body { background: #f6f8fa; color: #172a35; font: 16px/1.5 system-ui,sans-serif; margin: 0; overflow-wrap: anywhere }
@@ -35,7 +39,10 @@ p { margin: 6px 0 }
 figure { margin: 0; background: white; border: 1px solid #cdd8de; border-radius: 10px; padding: 14px }
 figcaption { font-weight: 650; margin-bottom: 12px }
 figure a { display: block; width: fit-content; max-width: 100%; margin: auto }
-img { display: block; max-width: 100%; height: auto }
+img { display: block; max-width: 100%; height: auto; margin: auto }
+article { margin-top: 24px; padding-top: 16px; border-top: 1px solid #cdd8de }
+article h2 { font-size: 22px }
+article h3 { margin: 0 }
 .diff { align-items: center; margin-top: 20px }
 h2 { font-size: 18px; margin: 0 }
 details { margin-top: 24px; padding-top: 14px; border-top: 1px solid #cdd8de }
@@ -45,23 +52,8 @@ summary { cursor: pointer; font-weight: 600 }
 </head>
 <body>
 <main>
-  <header><strong>Docshutter</strong><a href="report.md">Markdown report</a></header>
-  <h1><span>Screenshot drift</span> · ${escape(summary)}</h1>
-  <p><code>${escape(entry.doc)}:${entry.line}</code> · ${escape(entry.step)}</p>
-  <p class="meta">Route <code>${escape(entry.route)}</code> · Selector <code>${escape(entry.selector)}</code></p>
-  <div class="pair">
-    ${figure('before', 'Approved baseline', beforeSize)}
-    ${figure('after', 'Candidate', afterSize)}
-  </div>
-  <div class="diff">
-    ${preview ? figure('diff', 'Pixel diff', beforeSize) : ''}
-    <div>
-      <h2>${preview ? 'Reading the diff' : 'Image dimensions changed'}</h2>
-      <p>${preview ? 'Magenta marks every changed pixel, including changes to transparency. Unchanged pixels appear in grayscale.' : 'No pixel overlay is available because the images have different dimensions.'}</p>
-      ${bounds ? `<p>Changed region from (${bounds.left}, ${bounds.top}) to (${bounds.right}, ${bounds.bottom}), measured in pixels from the top left (0, 0).</p>` : ''}
-      <p class="meta">Select an image to open the original PNG at full size.</p>
-    </div>
-  </div>
+  <header><strong>Docshutter</strong>${bundled ? 'Offline review' : '<a href="report.md">Markdown report</a>'}</header>
+  ${content}
   <details><summary>Rendering details</summary>
     ${details.map(line => '<p>' + escape(line) + '</p>').join('\n    ')}
   </details>
@@ -69,6 +61,51 @@ summary { cursor: pointer; font-weight: 600 }
 </body>
 </html>
 `
+}
+
+function comparison(entry, { preview, beforeSize, afterSize, bounds }, images) {
+  const heading = images ? 'h3' : 'h2'
+  return `<p><code>${escape(entry.doc)}:${entry.line}</code> · ${escape(entry.step)}</p>
+  <p class="meta">Route <code>${escape(entry.route)}</code> · Selector <code>${escape(entry.selector)}</code></p>
+  <div class="pair">
+    ${figure('before', 'Approved baseline', beforeSize, images)}
+    ${figure('after', 'Candidate', afterSize, images)}
+  </div>
+  <div class="diff">
+    ${preview ? figure('diff', 'Pixel diff', beforeSize, images) : ''}
+    <div>
+      <${heading}>${preview ? 'Reading the diff' : 'Image dimensions changed'}</${heading}>
+      <p>${preview ? 'Magenta marks every changed pixel, including changes to transparency. Unchanged pixels appear in grayscale.' : 'No pixel overlay is available because the images have different dimensions.'}</p>
+      ${bounds ? `<p>Changed region from (${bounds.left}, ${bounds.top}) to (${bounds.right}, ${bounds.bottom}), measured in pixels from the top left (0, 0).</p>` : ''}
+      ${images ? '' : '<p class="meta">Select an image to open the original PNG at full size.</p>'}
+    </div>
+  </div>`
+}
+
+export function htmlReport(entry, difference, details) {
+  const title = 'Screenshot drift · ' + entry.doc + ':' + entry.line
+  const result = `<h1><span>Screenshot drift</span> · ${escape(difference.summary)}</h1>`
+  return page(title, result + comparison(entry, difference), details)
+}
+
+export function bundleSection(entry, difference, before, after, index) {
+  const images = { before, after, diff: difference.preview }
+  return `<article id="change-${index}">
+    <h2>${escape(entry.path)} · ${escape(difference.summary)}</h2>
+    <p>${escape(entry.section)}</p>
+    ${comparison(entry, difference, images)}
+    <p><a href="#changes">Back to changes</a></p>
+  </article>`
+}
+
+export function htmlBundle(changes, details) {
+  const title = changes.length + (changes.length === 1 ? ' screenshot changed' : ' screenshots changed')
+  const links = changes.map(({ entry, summary }, index) =>
+    `<li><a href="#change-${index}">${escape(entry.doc)}:${entry.line}</a> · ${escape(summary)}</li>`)
+  const content = `<h1 id="changes">${title}</h1>
+    <nav aria-label="Changes"><ol>${links.join('')}</ol></nav>
+    ${changes.map(change => change.section).join('\n')}`
+  return page(title, content, details, true)
 }
 
 // ATX headings in source order. Keep line numbers to disambiguate repeated titles.

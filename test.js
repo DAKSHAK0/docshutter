@@ -436,3 +436,58 @@ test('an indented example at the start of a guide cannot authorize approval', t 
   writeFileSync(join(cwd, 'docs/export.md'), '    1. Example.\n    ![Sample](export.png)\n')
   assert.match(run(2, '--approve'), /expected one export.png/)
 })
+
+test('a single moved bundle contains only this run’s images and needs no other files', async t => {
+  const { cwd, run } = fixture(t)
+  const approved = readFileSync(join(cwd, 'docs/export.png'))
+  const config = join(cwd, 'screenshots.json')
+  const [base] = JSON.parse(readFileSync(config, 'utf8'))
+  const second = { ...base, image: 'heading.png', selector: 'h2' }
+  writeFileSync(config, JSON.stringify([base, second]))
+  writeFileSync(join(cwd, base.doc), '\n## Title <style>\n3. Inspect the title.\n   ![Heading](heading.png)\n', { flag: 'a' })
+  writeFileSync(join(cwd, 'docs/heading.png'), approved)
+  const html = join(cwd, 'site/reports.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+  const stale = join(cwd, 'drift-results/old')
+  mkdirSync(stale, { recursive: true })
+  writeFileSync(join(stale, 'report.html'), 'unrelated older run')
+  const log = run(1, '--bundle')
+  const bundle = join(cwd, log.match(/Offline bundle (.+)/)[1])
+  assert.ok(!readFileSync(bundle, 'utf8').includes('unrelated older run'))
+  const root = join(bundle, '..')
+  const expected = ['export/before', 'export/after', 'export/diff', 'heading/before', 'heading/after']
+    .map(name => readFileSync(join(root, 'docs', name + '.png')).toString('base64'))
+  assert.deepEqual(readFileSync(join(cwd, 'docs/export.png')), approved)
+  assert.deepEqual(readFileSync(join(cwd, 'docs/heading.png')), approved)
+
+  const moved = mkdtempSync(join(tmpdir(), 'Review copy '))
+  t.after(() => rmSync(moved, { recursive: true, force: true }))
+  const file = join(moved, 'Review #1.html')
+  cpSync(bundle, file)
+  rmSync(cwd, { recursive: true, force: true })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ offline: true, javaScriptEnabled: false })
+  const requests = []
+  page.on('request', request => requests.push(request.url()))
+  const url = pathToFileURL(file).href
+  await page.goto(url)
+  assert.equal(await page.locator('h1').innerText(), '2 screenshots changed')
+  assert.match(await page.locator('main').innerText(), /Title <style>/)
+  assert.equal(await page.locator('script, a:not([href^="#"])').count(), 0)
+  const images = await page.locator('img').evaluateAll(nodes =>
+    nodes.map(img => img.naturalWidth > 0 && img.src))
+  assert.deepEqual(images, expected.map(data => 'data:image/png;base64,' + data))
+  assert.deepEqual(requests, [url])
+  await page.locator('nav a').last().click()
+  assert.match(page.url(), /#change-1$/)
+  assert.match(await page.locator('article:target').innerText(), /Image dimensions changed/)
+})
+
+test('bundling leaves clean runs empty and cannot be combined with approval commands', t => {
+  const { cwd, run } = fixture(t)
+  assert.match(run(0, '--bundle'), /OK docs\/export.md:4/)
+  assert.match(run(2, '--bundle', '--approve'), /Usage/)
+  assert.match(run(2, '--init', 'docs/export.png', '--bundle'), /Usage/)
+  assert.ok(!existsSync(join(cwd, 'drift-results')))
+})
