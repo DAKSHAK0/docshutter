@@ -41,10 +41,15 @@ Expected exit code **1**. The run directory suffix and pixel count can vary.
 ```text
 DRIFT docs/export.md:4 2. Choose **Export CSV** to download the weekly report. — 1997 pixels changed
   drift-results/run-ABC123/docs/export/before.png drift-results/run-ABC123/docs/export/after.png
+  drift-results/run-ABC123/docs/export/diff.png
 ```
 
-Open `report.md` beside the images in a Markdown viewer. Each failing run
-gets a fresh directory. A clean run leaves earlier reports in place.
+Open `report.md` beside the images in a Markdown viewer. For equal-sized
+captures, `diff.png` marks every changed RGBA pixel in magenta against a pale
+grayscale copy of the approved image. For resized captures, the report shows
+both dimensions and the originals without rescaling or generating an overlay.
+
+Each failing run gets a fresh directory. A clean run leaves earlier reports in place.
 Undo the demo with
 
 ```sh

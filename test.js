@@ -50,7 +50,21 @@ test('changed button reports the current step and preserves the approved PNG', t
   assert.deepEqual(readFileSync(image), approved)
   assert.deepEqual(readFileSync(join(dir, 'before.png')), approved)
   const current = readFileSync(join(dir, 'after.png'))
-  assert.ok(!PNG.sync.read(current).data.equals(PNG.sync.read(approved).data))
+  assert.ok(log.includes('/diff.png'))
+  assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('](diff.png)'))
+  const diff = PNG.sync.read(readFileSync(join(dir, 'diff.png')))
+  const before = PNG.sync.read(approved)
+  const after = PNG.sync.read(current)
+  assert.deepEqual([diff.width, diff.height], [before.width, before.height])
+  let marked = 0
+  for (let i = 0; i < diff.data.length; i += 4) {
+    const changed = before.data.readUInt32BE(i) !== after.data.readUInt32BE(i)
+    const highlighted = diff.data.readUInt32BE(i) === 0xff0080ff
+    assert.equal(highlighted, changed)
+    if (highlighted) marked++
+  }
+  assert.ok(marked > 0)
+  assert.ok(log.includes('— ' + marked + ' pixels changed'))
   run(0, '--approve')
   assert.deepEqual(readFileSync(image), current)
   run(0)
@@ -76,5 +90,6 @@ test('layout-only drift reports the resized crop at the original step', t => {
   writeFileSync(html, readFileSync(html, 'utf8').replace('width: 420px', 'width: 460px'))
   const log = run(1)
   assert.match(log, /::error file=docs\/export.md,line=4,title=Screenshot drift::/)
+  assert.ok(!log.includes('/diff.png'))
   assert.match(log, /472×(\d+) → 512×\1 px/)
 })

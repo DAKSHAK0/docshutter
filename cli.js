@@ -49,13 +49,22 @@ function compare(before, after) {
   const a = PNG.sync.read(before)
   const b = PNG.sync.read(after)
   if (a.width !== b.width || a.height !== b.height) {
-    return a.width + '×' + a.height + ' → ' + b.width + '×' + b.height + ' px'
+    return { summary: a.width + '×' + a.height + ' → ' + b.width + '×' + b.height + ' px' }
   }
+  if (a.data.equals(b.data)) return null
+
+  // Reuse the decoded approval as a preview. The original PNG bytes stay intact.
   let changed = 0
   for (let i = 0; i < a.data.length; i += 4) {
-    if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) changed++
+    if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) {
+      a.data.writeUInt32BE(0xff0080ff, i)
+      changed++
+    } else {
+      const gray = 128 + Math.floor((a.data[i] + a.data[i + 1] + a.data[i + 2]) / 6)
+      a.data.fill(gray, i, i + 3)
+    }
   }
-  return changed ? changed + ' pixels changed' : null
+  return { summary: changed + ' pixels changed', preview: PNG.sync.write(a) }
 }
 
 function annotate(entry, difference) {
@@ -100,13 +109,17 @@ async function main() {
         await mkdir(dir, { recursive: true })
         await writeFile(join(dir, 'before.png'), before)
         await writeFile(join(dir, 'after.png'), after)
+        const { summary, preview } = difference
+        if (preview) await writeFile(join(dir, 'diff.png'), preview)
         await writeFile(join(dir, 'report.md'), [
           '# Screenshot drift', '', entry.label, '',
-          entry.route + ' · ' + entry.selector, '', difference, '',
+          entry.route + ' · ' + entry.selector, '', summary, '',
+          ...(preview ? ['![Changed pixels in magenta](diff.png)', ''] : []),
           '![Approved](before.png)', '', '![Current](after.png)', ''
         ].join('\n'))
-        console.log('DRIFT', entry.label, '—', difference, '\n ', dir + '/before.png', dir + '/after.png')
-        if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, difference)
+        console.log('DRIFT', entry.label, '—', summary, '\n ', dir + '/before.png', dir + '/after.png')
+        if (preview) console.log(' ', dir + '/diff.png')
+        if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, summary)
         process.exitCode ||= 1
       } catch (error) {
         console.error('ERROR', entry.label, error.message)
