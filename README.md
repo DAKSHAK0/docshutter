@@ -1,0 +1,106 @@
+# Docshutter · Docs Screenshot Drift
+
+Catch a stale screenshot at the instruction that uses it. Playwright captures a
+single element from a local HTML file. The CLI compares its decoded RGBA pixels
+and dimensions with the PNG embedded in the guide.
+
+## Quickstart
+
+Use Node.js 22+ with npm (tested with Node 24), Linux x86-64, Chromium runtime
+libraries and Liberation Sans. The reference image was captured on Debian 13.
+From the extracted project directory run
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm run check
+npm test
+```
+
+On a minimal supported Linux machine, add `--with-deps` after `install` in the
+browser command to install system libraries (requires administrator access).
+The install steps need network access. The check runs locally without a server.
+
+Expected check output after the npm header
+
+```text
+OK docs/export.md:4 2. Choose **Export CSV** to download the weekly report.
+```
+
+### Reproduce drift
+
+In a fresh sample copy, change just the visible link label and run the same check.
+
+```sh
+node -e "const fs=require('node:fs'),p='site/reports.html'; fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Export CSV','Download CSV'))"
+npm run check
+```
+
+Expected exit code **1**. The run directory suffix and pixel count can vary.
+
+```text
+DRIFT docs/export.md:4 2. Choose **Export CSV** to download the weekly report. — 1997 pixels changed
+  drift-results/run-ABC123/docs/export/before.png drift-results/run-ABC123/docs/export/after.png
+```
+
+Open `report.md` beside the images in a Markdown viewer. Each failing run
+gets a fresh directory. A clean run leaves earlier reports in place.
+Undo the demo with
+
+```sh
+node -e "const fs=require('node:fs'),p='site/reports.html'; fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Download CSV','Export CSV'))"
+npm run check
+```
+
+## Map another screenshot
+
+Add an object to the array in [screenshots.json](screenshots.json).
+
+```json
+{
+  "doc": "docs/export.md",
+  "image": "export.png",
+  "route": "/reports.html",
+  "selector": "#export"
+}
+```
+
+The route maps to `site/reports.html`. Use a selector matching one visible
+element. Keep the image beside the Markdown file. The checker reads the
+step from the line immediately above the unique image in [the guide](docs/export.md).
+
+```md
+2. Choose **Export CSV** to download the weekly report.
+   ![Weekly report export controls](export.png)
+```
+
+Run `npm run check -- --approve` only after reviewing intentional changes.
+It creates or overwrites **all** configured PNGs in sequence, even if a later
+capture fails. Review each image and update the prose separately. Normal checks
+never update approved files.
+
+## CI and limits
+
+- Exit **0** means success, **1** means drift and **2** means an error such as
+  a missing baseline, invalid mapping or failed capture. Errors take precedence.
+  On GitHub Actions, drift produces an error annotation at the Markdown line.
+  Open the workflow summary to download the comparison images and reports.
+  Each report includes the changed pixel count or the old and new dimensions.
+- Pixel matching is exact. Fonts, OS and browser builds can change pixels.
+  Use the same rendering environment for approval and CI. Inspect unexpected
+  differences before adopting a new platform's baseline.
+- The sample uses a 1024 × 720 viewport at 1×, UTC and en-US. Playwright
+  intercepts the fixture URL and fulfills it from disk. JavaScript is disabled
+  and other network requests are aborted. Use trusted, self-contained static
+  HTML with inline styles. No login flows, live sites or remote assets.
+- Only configured entries are checked. Filenames use letters, numbers, hyphens
+  and underscores with lowercase extensions in the fixed directories shown.
+  Use one PNG per mapping. The line matcher expects a single numbered step
+  and a standalone image as above. It does not parse Markdown fences or
+  interpret prose. Changes outside the selected element can go unnoticed.
+
+## License
+
+Original code and sample are [MIT licensed](LICENSE). Dependencies are installed
+separately. Playwright and playwright-core retain their Apache-2.0 licenses
+and notices, pngjs its MIT license, and Chromium its upstream notices.

@@ -1,0 +1,80 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { PNG } from 'pngjs'
+
+function fixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'docs-drift-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  for (const path of ['docs', 'site', 'screenshots.json']) {
+    cpSync(path, join(cwd, path), { recursive: true })
+  }
+  return {
+    cwd,
+    run(status, ...args) {
+      const result = spawnSync(process.execPath, [resolve('cli.js'), ...args], {
+        cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true' }
+      })
+      const log = result.stdout + result.stderr
+      assert.equal(result.status, status, log)
+      return log
+    }
+  }
+}
+
+test('approved fixture matches and leaves no output', t => {
+  const { cwd, run } = fixture(t)
+  assert.match(run(0), /OK docs\/export.md:4 /)
+  assert.ok(!existsSync(join(cwd, 'drift-results')))
+})
+
+test('changed button reports the current step and preserves the approved PNG', t => {
+  const { cwd, run } = fixture(t)
+  const html = join(cwd, 'site/reports.html')
+  const doc = join(cwd, 'docs/export.md')
+  const image = join(cwd, 'docs/export.png')
+  const approved = readFileSync(image)
+  writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+  writeFileSync(doc, '\n' + readFileSync(doc, 'utf8'))
+  const label = 'docs/export.md:5 2. Choose **Export CSV** to download the weekly report.'
+  const log = run(1)
+  assert.ok(log.includes('DRIFT ' + label))
+  assert.match(log, /[1-9]\d* pixels changed/)
+  assert.match(log, /::error file=docs\/export.md,line=5,title=Screenshot drift::2. Choose/)
+  const root = join(cwd, 'drift-results')
+  const dir = join(root, readdirSync(root)[0], 'docs/export')
+  assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes(label))
+  assert.deepEqual(readFileSync(image), approved)
+  assert.deepEqual(readFileSync(join(dir, 'before.png')), approved)
+  const current = readFileSync(join(dir, 'after.png'))
+  assert.ok(!PNG.sync.read(current).data.equals(PNG.sync.read(approved).data))
+  run(0, '--approve')
+  assert.deepEqual(readFileSync(image), current)
+  run(0)
+})
+
+test('ambiguous Markdown fails before approval', t => {
+  const { cwd, run } = fixture(t)
+  const doc = join(cwd, 'docs/export.md')
+  writeFileSync(doc, readFileSync(doc, 'utf8').repeat(2))
+  assert.match(run(2, '--approve'), /expected one export.png/)
+})
+
+test('rejects remote routes', t => {
+  const { cwd, run } = fixture(t)
+  const config = join(cwd, 'screenshots.json')
+  writeFileSync(config, readFileSync(config, 'utf8').replace('/reports.html', 'https://example.org'))
+  assert.match(run(2), /Invalid screenshot entry/)
+})
+
+test('layout-only drift reports the resized crop at the original step', t => {
+  const { cwd, run } = fixture(t)
+  const html = join(cwd, 'site/reports.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('width: 420px', 'width: 460px'))
+  const log = run(1)
+  assert.match(log, /::error file=docs\/export.md,line=4,title=Screenshot drift::/)
+  assert.match(log, /472×(\d+) → 512×\1 px/)
+})

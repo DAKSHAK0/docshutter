@@ -1,0 +1,30 @@
+name: Documentation screenshots
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm run check
+      - uses: actions/upload-artifact@v4
+        id: reports
+        if: failure()
+        with:
+          name: screenshot-drift
+          path: drift-results/
+          if-no-files-found: ignore
+      - name: Link comparison images in the check summary
+        if: failure() && steps.reports.outputs.artifact-url
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: echo "[Download before and after images and Markdown reports]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm test

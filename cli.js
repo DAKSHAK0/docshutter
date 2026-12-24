@@ -1,0 +1,124 @@
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { chromium } from 'playwright'
+import { PNG } from 'pngjs'
+
+const origin = 'http://fixture.test'
+
+async function locate({ doc, image, route, selector }) {
+  if (!/^docs\/[\w-]+\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
+      !/^\/[\w-]+\.html$/.test(route) || typeof selector !== 'string' || !selector.trim()) {
+    throw Error('Invalid screenshot entry: ' + JSON.stringify({ doc, image, route, selector }))
+  }
+  const lines = (await readFile(doc, 'utf8')).split(/\r?\n/)
+  const matches = []
+  for (const [i, line] of lines.entries()) {
+    if (line.trim().match(/^!\[[^\]]*\]\(([^)]+)\)$/)?.[1] === image) matches.push(i)
+  }
+  const [index] = matches
+  const step = lines[index - 1]?.trim()
+  if (matches.length !== 1 || !/^\d+\.\s+\S/.test(step)) {
+    throw Error(doc + ': expected one ' + image + ' directly below a numbered step')
+  }
+  // The zero-based image index equals the one-based preceding step line.
+  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path: join(dirname(doc), image), route, selector }
+}
+
+async function capture(browser, entry) {
+  const html = await readFile('site' + entry.route)
+  const page = await browser.newPage({
+    viewport: { width: 1024, height: 720 }, deviceScaleFactor: 1,
+    locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce',
+    javaScriptEnabled: false, serviceWorkers: 'block'
+  })
+  try {
+    const url = origin + entry.route
+    await page.route('**/*', route => route.request().url() === url
+      ? route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' })
+      : route.abort())
+    await page.goto(url)
+    return await page.locator(entry.selector).screenshot({
+      timeout: 5000, animations: 'disabled', caret: 'hide'
+    })
+  } finally {
+    await page.close()
+  }
+}
+
+function compare(before, after) {
+  const a = PNG.sync.read(before)
+  const b = PNG.sync.read(after)
+  if (a.width !== b.width || a.height !== b.height) {
+    return a.width + '×' + a.height + ' → ' + b.width + '×' + b.height + ' px'
+  }
+  let changed = 0
+  for (let i = 0; i < a.data.length; i += 4) {
+    if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) changed++
+  }
+  return changed ? changed + ' pixels changed' : null
+}
+
+function annotate(entry, difference) {
+  // GitHub workflow command data must escape percent signs and line breaks.
+  const message = (entry.step + ' — ' + difference)
+    .replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+  console.log('::error file=' + entry.doc + ',line=' + entry.line +
+    ',title=Screenshot drift::' + message)
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  if (args.length && (args.length !== 1 || args[0] !== '--approve')) {
+    throw Error('Usage: node cli.js [--approve]')
+  }
+  const config = JSON.parse(await readFile('screenshots.json', 'utf8'))
+  if (!Array.isArray(config) || !config.length) throw Error('Expected a nonempty list')
+  const entries = await Promise.all(config.map(locate))
+  if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
+  const browser = await chromium.launch()
+  let output
+  try {
+    for (const entry of entries) {
+      try {
+        const after = await capture(browser, entry)
+        if (args.length) {
+          await writeFile(entry.path, after)
+          console.log('APPROVED', entry.path)
+          continue
+        }
+        const before = await readFile(entry.path)
+        const difference = compare(before, after)
+        if (!difference) {
+          console.log('OK', entry.label)
+          continue
+        }
+        if (!output) {
+          await mkdir('drift-results', { recursive: true })
+          output = await mkdtemp('drift-results/run-')
+        }
+        const dir = join(output, entry.path.slice(0, -4))
+        await mkdir(dir, { recursive: true })
+        await writeFile(join(dir, 'before.png'), before)
+        await writeFile(join(dir, 'after.png'), after)
+        await writeFile(join(dir, 'report.md'), [
+          '# Screenshot drift', '', entry.label, '',
+          entry.route + ' · ' + entry.selector, '', difference, '',
+          '![Approved](before.png)', '', '![Current](after.png)', ''
+        ].join('\n'))
+        console.log('DRIFT', entry.label, '—', difference, '\n ', dir + '/before.png', dir + '/after.png')
+        if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, difference)
+        process.exitCode ||= 1
+      } catch (error) {
+        console.error('ERROR', entry.label, error.message)
+        process.exitCode = 2
+      }
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+main().catch(error => {
+  console.error('ERROR', error.message)
+  process.exitCode = 2
+})
