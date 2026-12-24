@@ -4,6 +4,8 @@ import { cpSync, mkdirSync, symlinkSync, existsSync, mkdtempSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 import fs from 'node:fs/promises'
 import { initialize } from './initialize.js'
@@ -96,6 +98,10 @@ test('layout-only drift reports the resized crop at the original step', t => {
   assert.match(log, /::error file=docs\/export.md,line=4,title=Screenshot drift::/)
   assert.ok(!log.includes('/diff.png'))
   assert.match(log, /472×(\d+) → 512×\1 px/)
+  const report = readFileSync(join(cwd, log.match(/drift-results\/\S+\/report\.html/)[0]), 'utf8')
+  assert.match(report, /472×(\d+) → 512×\1 px/)
+  assert.match(report, /Image dimensions changed/)
+  assert.doesNotMatch(report, /diff\.png/)
 })
 
 test('a one-bit alpha change marks only the final pixel and prints the report path', t => {
@@ -109,6 +115,9 @@ test('a one-bit alpha change marks only the final pixel and prints the report pa
   const report = log.match(/drift-results\/\S+\/report\.md/)?.[0]
   assert.ok(report)
   assert.match(readFileSync(join(cwd, report), 'utf8'), /1 pixel changed/)
+  const html = readFileSync(join(cwd, report, '..', 'report.html'), 'utf8')
+  const corner = '(' + (png.width - 1) + ', ' + (png.height - 1) + ')'
+  assert.ok(html.includes('Changed region from ' + corner + ' to ' + corner))
   const { data } = PNG.sync.read(readFileSync(join(cwd, report, '..', 'diff.png')))
   assert.equal(data.readUInt32BE(data.length - 4), 0xff0080ff)
   for (let i = 0; i < data.length - 4; i += 4) {
@@ -304,4 +313,34 @@ test('unsupported or denied hard links explain recovery without a write fallback
     assert.deepEqual(readdirSync(dir), files)
     assert.deepEqual(readFileSync(existing), original)
   }
+})
+
+test('the relocated HTML report works offline and treats source text as literal', async t => {
+  const { cwd, run } = fixture(t)
+  const doc = join(cwd, 'docs/export.md')
+  const step = '2. Choose <img src=x onerror=alert(1)> & export.'
+  writeFileSync(doc, readFileSync(doc, 'utf8').replace(/^2\..*$/m, step))
+  const html = join(cwd, 'site/reports.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+  const log = run(1)
+  const report = log.match(/drift-results\/\S+\/report\.html/)[0]
+  const moved = join(cwd, 'Review copy')
+  cpSync(join(cwd, report, '..'), moved, { recursive: true })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ offline: true, javaScriptEnabled: false })
+  const requests = []
+  page.on('request', request => requests.push(request.url()))
+  await page.goto(pathToFileURL(join(moved, 'report.html')).href)
+  assert.match(await page.locator('h1').innerText(), /Screenshot drift · \d+ pixels changed/)
+  assert.ok((await page.locator('main').innerText()).includes(step))
+  assert.equal(await page.locator('script, [onerror]').count(), 0)
+  const images = await page.locator('img').evaluateAll(nodes => nodes.map(img =>
+    [img.getAttribute('src'), img.naturalWidth > 0 && !!img.alt]))
+  assert.deepEqual(images, [['before.png', true], ['after.png', true], ['diff.png', true]])
+  assert.ok(requests.every(url => url.startsWith(pathToFileURL(moved).href + '/')))
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.locator('summary').click()
+  assert.match(await page.locator('details').innerText(), /Chromium/)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 })

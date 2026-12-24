@@ -32,5 +32,5 @@ jobs:
         if: failure() && steps.reports.outputs.artifact-url
         env:
           REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
-        run: echo "[Download before and after images and Markdown reports]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "[Download comparison images and HTML and Markdown reports]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
       - run: npm test

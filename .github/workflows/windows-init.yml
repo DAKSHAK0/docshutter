@@ -7,6 +7,7 @@ on:
       - init-portability.test.js
       - cli.js
       - initialize.js
+      - report.js
       - package*.json
   workflow_dispatch:
 permissions:
@@ -23,6 +24,7 @@ jobs:
           sparse-checkout: |
             /cli.js
             /initialize.js
+            /report.js
             /init-portability.test.js
             /package.json
             /package-lock.json

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
+import { htmlReport } from './report.js'
 import { initialize } from './initialize.js'
 
 const origin = 'http://fixture.test'
@@ -104,23 +105,36 @@ function decode(bytes, source) {
 function compare(before, after, entry) {
   const a = decode(before, 'approved PNG ' + entry.path)
   const b = decode(after, 'capture PNG for ' + entry.route + ' ' + entry.selector)
+  const beforeSize = a.width + '×' + a.height
+  const afterSize = b.width + '×' + b.height
   if (a.width !== b.width || a.height !== b.height) {
-    return { summary: a.width + '×' + a.height + ' → ' + b.width + '×' + b.height + ' px' }
+    return { beforeSize, afterSize, summary: beforeSize + ' → ' + afterSize + ' px' }
   }
   if (a.data.equals(b.data)) return null
 
   // Reuse the decoded approval as a preview. The original PNG bytes stay intact.
   let changed = 0
+  let left = a.width, top = a.height, right = 0, bottom = 0
   for (let i = 0; i < a.data.length; i += 4) {
     if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) {
       a.data.writeUInt32BE(0xff0080ff, i)
+      const x = (i / 4) % a.width
+      const y = Math.floor(i / 4 / a.width)
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
       changed++
     } else {
       const gray = 128 + Math.floor((a.data[i] + a.data[i + 1] + a.data[i + 2]) / 6)
       a.data.fill(gray, i, i + 3)
     }
   }
-  return { summary: changed === 1 ? '1 pixel changed' : changed + ' pixels changed', preview: PNG.sync.write(a) }
+  return {
+    beforeSize, afterSize, bounds: { left, top, right, bottom },
+    summary: changed === 1 ? '1 pixel changed' : changed + ' pixels changed',
+    preview: PNG.sync.write(a)
+  }
 }
 
 function annotate(entry, difference) {
@@ -200,9 +214,11 @@ async function main() {
           ...(preview ? ['![Changed pixels in magenta](diff.png)', ''] : []),
           '![Approved](before.png)', '', '![Current](after.png)', ''
         ].join('\n'))
+        await writeFile(join(dir, 'report.html'), htmlReport(entry, difference, details))
         console.log('DRIFT', entry.label, '—', summary, '\n ', dir + '/before.png', dir + '/after.png')
         if (preview) console.log(' ', dir + '/diff.png')
         console.log(' ', dir + '/report.md')
+        console.log(' ', dir + '/report.html')
         if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, summary)
         process.exitCode ||= 1
       } catch (error) {

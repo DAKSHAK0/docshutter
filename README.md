@@ -43,9 +43,15 @@ DRIFT docs/export.md:4 2. Choose **Export CSV** to download the weekly report. â
   drift-results/run-ABC123/docs/export/before.png drift-results/run-ABC123/docs/export/after.png
   drift-results/run-ABC123/docs/export/diff.png
   drift-results/run-ABC123/docs/export/report.md
+  drift-results/run-ABC123/docs/export/report.html
 ```
 
-Open `report.md` beside the images in a Markdown viewer. For equal-sized
+Open the printed `report.html` path in a browser. The page works offline
+without scripts or a server. Select an image for the full-size PNG. Move
+the entire report directory together so the relative links keep working.
+The Markdown report remains available as `report.md`.
+
+For equal-sized
 captures, `diff.png` marks every changed RGBA pixel in magenta against a pale
 grayscale copy of the approved image. For resized captures, the report shows
 both dimensions and the originals without rescaling or generating an overlay.
@@ -156,7 +162,8 @@ each image and update the prose separately. Normal checks never update approvals
 - Exit **0** means success, **1** means drift and **2** means an error such as
   a missing baseline, invalid mapping or failed capture. Errors take precedence.
   On GitHub Actions, drift produces an error annotation at the Markdown line.
-  Open the workflow summary to download the comparison images and reports.
+  Download the `screenshot-drift` archive from the workflow summary, extract
+  the whole ZIP, and open the affected screenshotâ€™s `report.html` locally.
   Each report includes the changed pixel count or the old and new dimensions.
 - Pixel matching is exact. Fonts, OS and browser builds can change pixels.
   Use the same rendering environment for approval and CI. Inspect unexpected
