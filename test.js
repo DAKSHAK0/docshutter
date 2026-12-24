@@ -102,6 +102,9 @@ test('layout-only drift reports the resized crop at the original step', t => {
   assert.match(report, /472×(\d+) → 512×\1 px/)
   assert.match(report, /Image dimensions changed/)
   assert.doesNotMatch(report, /diff\.png/)
+  const summary = readFileSync(join(cwd, log.match(/PR summary (.+)/)[1]), 'utf8')
+  assert.match(summary, /472×(\d+) → 512×\1 px/)
+  assert.doesNotMatch(summary, /diff\.png/)
 })
 
 test('a one-bit alpha change marks only the final pixel and prints the report path', t => {
@@ -343,4 +346,42 @@ test('the relocated HTML report works offline and treats source text as literal'
   await page.locator('summary').click()
   assert.match(await page.locator('details').innerText(), /Chromium/)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+})
+
+test('PR summary maps changes to exact sections and portable assets across guides', t => {
+  const { cwd, run } = fixture(t)
+  const config = join(cwd, 'screenshots.json')
+  const [base] = JSON.parse(readFileSync(config, 'utf8'))
+  const dir = 'docs/User Guides'
+  const doc = dir + '/Weekly Audit.md'
+  mkdirSync(join(cwd, dir))
+  cpSync(join(cwd, 'docs/export.png'), join(cwd, dir, 'export.png'))
+  const step = '3. Select **Export CSV** to send the weekly audit to Finance.'
+  writeFileSync(join(cwd, doc), [
+    '# Reports', '## Daily', '### Export', '## Weekly', '### Export ###',
+    '~~~md', '# Example heading', '~~~', '', step, '   ![Audit](export.png)'
+  ].join('\n'))
+  writeFileSync(config, JSON.stringify([base, { ...base, doc }]))
+  const page = join(cwd, 'site/reports.html')
+  writeFileSync(page, readFileSync(page, 'utf8').replace('Export CSV', 'Download CSV'))
+  const log = run(1)
+  const file = log.match(/PR summary (.+)/)[1]
+  const moved = join(cwd, 'Downloaded review')
+  cpSync(join(cwd, file, '..'), moved, { recursive: true })
+  const summary = readFileSync(join(moved, 'pr-summary.md'), 'utf8')
+  assert.match(summary, /2 screenshots changed/)
+  assert.ok(summary.includes('docs/export.md:4'))
+  assert.ok(summary.includes(doc + ':10'))
+  assert.ok(summary.includes('Reports › Weekly › Export (line 5)'))
+  assert.ok(summary.includes(step))
+  assert.doesNotMatch(summary, /Example heading|Daily|Incomplete check/)
+  for (const folder of ['docs/export', 'docs/User%20Guides/export']) {
+    const original = join(moved, decodeURIComponent(folder))
+    for (const asset of ['before.png', 'after.png', 'diff.png', 'report.html']) {
+      assert.ok(summary.includes('](' + folder + '/' + asset + ')'))
+      assert.ok(existsSync(join(original, asset)))
+    }
+    const report = readFileSync(join(original, 'report.html'), 'utf8')
+    assert.ok(report.includes(folder === 'docs/export' ? 'docs/export.md:4' : doc + ':10'))
+  }
 })

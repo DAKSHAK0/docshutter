@@ -70,3 +70,46 @@ summary { cursor: pointer; font-weight: 600 }
 </html>
 `
 }
+
+// ATX headings in source order. Keep line numbers to disambiguate repeated titles.
+export function sectionAt(lines, stepLine) {
+  const headings = []
+  let fence
+  for (let i = 0; i < stepLine - 1; i++) {
+    const line = lines[i]
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined
+      continue
+    }
+    if (marker) {
+      fence = marker[1]
+      continue
+    }
+    const heading = line.match(/^ {0,3}(#{1,6})(?=\s|$)(.*)$/)
+    if (!heading) continue
+    const level = heading[1].length
+    const title = heading[2].replace(/\s+#+\s*$/, '').trim() || '(untitled)'
+    while (headings.length && headings.at(-1).level >= level) headings.pop()
+    headings.push({ level, title, line: i + 1 })
+  }
+  if (!headings.length) return 'No preceding heading'
+  return headings.map(h => h.title).join(' › ') + ' (line ' + headings.at(-1).line + ')'
+}
+
+export function prSummary(changes, incomplete) {
+  const lines = ['# Documentation screenshot review', '',
+    changes.length + (changes.length === 1 ? ' screenshot changed.' : ' screenshots changed.'), '']
+  if (incomplete) lines.push('**Incomplete check.** Resolve the errors in the CLI log before approval.', '')
+  for (const { entry, summary, hasDiff, folder } of changes) {
+    const base = folder.split('/').map(encodeURIComponent).join('/')
+    const links = ['[Approved](' + base + '/before.png)', '[Candidate](' + base + '/after.png)']
+    if (hasDiff) links.push('[Diff](' + base + '/diff.png)')
+    links.push('[HTML comparison](' + base + '/report.html)')
+    // Indented source text keeps markup and relative guide links literal in the artifact.
+    lines.push('## `' + entry.doc + ':' + entry.line + '`', '',
+      '    ' + entry.section, '    ' + entry.step, '',
+      '`' + entry.path + '` · ' + summary, '', links.join(' · '), '')
+  }
+  return lines.join('\n')
+}

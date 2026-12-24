@@ -1,6 +1,8 @@
 # Docshutter · Docs Screenshot Drift
 
-Catch a stale screenshot at the instruction that uses it. Playwright captures a
+**Docshutter turns a changed UI screenshot into an offline review of the exact Markdown instruction it affects.**
+
+Playwright captures a
 single element from a local HTML file. The CLI compares its decoded RGBA pixels
 and dimensions with the PNG embedded in the guide.
 
@@ -27,9 +29,10 @@ Expected check output after the npm header
 OK docs/export.md:4 2. Choose **Export CSV** to download the weekly report.
 ```
 
-### Reproduce drift
+### Before and after · review a renamed button
 
-In a fresh sample copy, change just the visible link label and run the same check.
+The guide tells readers to choose **Export CSV**. In a fresh sample copy,
+rename the button to **Download CSV** and leave the guide unchanged.
 
 ```sh
 node -e "const fs=require('node:fs'),p='site/reports.html'; fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Export CSV','Download CSV'))"
@@ -44,6 +47,7 @@ DRIFT docs/export.md:4 2. Choose **Export CSV** to download the weekly report. �
   drift-results/run-ABC123/docs/export/diff.png
   drift-results/run-ABC123/docs/export/report.md
   drift-results/run-ABC123/docs/export/report.html
+PR summary drift-results/run-ABC123/pr-summary.md
 ```
 
 Open the printed `report.html` path in a browser. The page works offline
@@ -56,13 +60,38 @@ captures, `diff.png` marks every changed RGBA pixel in magenta against a pale
 grayscale copy of the approved image. For resized captures, the report shows
 both dimensions and the originals without rescaling or generating an overlay.
 
-Each failing run gets a fresh directory. A clean run leaves earlier reports in place.
+### Review the pull request locally
+
+Open the printed `pr-summary.md` in a Markdown viewer. The demo points to
+`docs/export.md:4` under **Export a report** (line 1). Follow **Approved**
+to see “Export CSV” and **Candidate** to see “Download CSV”. If the rename
+is intentional, the proposed instruction is “Choose **Download CSV** to
+download the weekly report.” Review the image and wording together.
+
+Each run with visual drift gets one summary. It lists only changed mappings
+and flags incomplete checks. Source locations refer to the checked-out
+guides. Section paths use hash-prefixed Markdown headings, ignoring headings
+in backtick or tilde fences. Other heading styles fall back to the nearest
+recognized heading or the step line. The check cannot infer wording edits.
+
+Keep the run directory intact when moving the summary. Its links are relative
+to the downloaded files and will not resolve if pasted alone into GitHub.
+The CLI makes no PR posts. A clean run leaves earlier reports in place.
+
 Undo the demo with
 
 ```sh
 node -e "const fs=require('node:fs'),p='site/reports.html'; fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Download CSV','Export CSV'))"
 npm run check
 ```
+
+### Workflow comparison
+
+[Screenery’s PR comment workflow](https://www.screenery.dev/docs/pr-comments)
+can build a preview comment from a pushed gallery and its base channel.
+Docshutter compares local captures to the PNGs in your checkout and writes a
+section-by-section review beside the assets. The included CI workflow packages
+those files as an artifact on drift.
 
 ## Match the CI renderer
 

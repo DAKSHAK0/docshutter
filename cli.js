@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
-import { htmlReport } from './report.js'
+import { htmlReport, prSummary, sectionAt } from './report.js'
 import { initialize } from './initialize.js'
 
 const origin = 'http://fixture.test'
@@ -74,7 +74,7 @@ async function locate({ doc, image, route, selector }) {
     throw Error(doc + ': expected one ' + image + ' directly below a numbered step')
   }
   // The zero-based image index equals the one-based preceding step line.
-  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path, route, selector }
+  return { doc, line: index, step, section: sectionAt(lines, index), label: doc + ':' + index + ' ' + step, path, route, selector }
 }
 
 async function capture(browser, entry) {
@@ -170,6 +170,7 @@ async function main() {
   const selected = init ? entries.filter(e => e.path === args[1]) : entries
   if (!selected.length) throw Error('No mapping for ' + args[1])
   const browser = await chromium.launch()
+  const changes = []
   const approvals = []
   let output, details
   try {
@@ -200,7 +201,8 @@ async function main() {
           await mkdir('drift-results', { recursive: true })
           output = await mkdtemp('drift-results/run-')
         }
-        const dir = join(output, entry.path.slice(0, -4))
+        const folder = entry.path.slice(0, -4)
+        const dir = join(output, folder)
         await mkdir(dir, { recursive: true })
         await writeFile(join(dir, 'before.png'), before)
         await writeFile(join(dir, 'after.png'), after)
@@ -215,6 +217,7 @@ async function main() {
           '![Approved](before.png)', '', '![Current](after.png)', ''
         ].join('\n'))
         await writeFile(join(dir, 'report.html'), htmlReport(entry, difference, details))
+        changes.push({ entry, summary, hasDiff: !!preview, folder })
         console.log('DRIFT', entry.label, '—', summary, '\n ', dir + '/before.png', dir + '/after.png')
         if (preview) console.log(' ', dir + '/diff.png')
         console.log(' ', dir + '/report.md')
@@ -231,6 +234,11 @@ async function main() {
     }
   } finally {
     await browser.close()
+  }
+  if (changes.length) {
+    const path = join(output, 'pr-summary.md')
+    await writeFile(path, prSummary(changes, process.exitCode === 2))
+    console.log('PR summary', path)
   }
   // A failed capture must leave every approved image untouched.
   if (process.exitCode) return
