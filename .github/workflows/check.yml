@@ -5,15 +5,21 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
+    # Match the Debian 13 renderer used to approve docs/export.png.
+    container: node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - run: npm ci
       - run: npx playwright install --with-deps chromium --only-shell
+      - name: Verify baseline fonts
+        run: |
+          cd /usr/share/fonts/truetype/liberation
+          sha256sum -c - <<'FONTS'
+          bade59d822652f76e6941aa87b40a87c13d1cc70db98ededb5011127efafd1d3  LiberationSans-Regular.ttf
+          1b5f2da6f4cadce4c05b9ecebe3a6fcd374eb95ae443605e799f4c3287978939  LiberationSans-Bold.ttf
+          FONTS
       - run: npm run check
       - uses: actions/upload-artifact@v4
         id: reports

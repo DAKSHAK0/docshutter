@@ -52,6 +52,27 @@ node -e "const fs=require('node:fs'),p='site/reports.html'; fs.writeFileSync(p,f
 npm run check
 ```
 
+## Match the CI renderer
+
+For pixel-exact checks and approvals, use the pinned Linux x86-64 Node 24
+Debian 13 image from the workflow. Playwright installs Liberation Sans 2.1.5
+through Debian and the Chromium headless shell selected by the npm lockfile.
+CI verifies both font files by SHA-256. The fixture requests Liberation Sans
+directly because the system font selected for Arial varies across machines.
+
+From the repository root with Docker and a POSIX shell, run
+
+```sh
+image=$(awk '/^    container: / {print $2}' .github/workflows/check.yml)
+docker run --rm --platform linux/amd64 -v "$PWD:/app" -v /app/node_modules -w /app "$image" \
+  sh -ec 'npm ci && npx playwright install --with-deps chromium --only-shell && npm run check && npm test'
+```
+
+This uses a temporary dependency volume and writes comparison reports to
+the checkout. For an intentional approval after review, replace
+`npm run check && npm test` inside that command with `npm run check -- --approve`.
+Never approve simply to clear a platform mismatch.
+
 ## Map another screenshot
 
 Add an object to the array in [screenshots.json](screenshots.json).
