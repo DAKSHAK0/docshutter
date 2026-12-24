@@ -77,9 +77,17 @@ async function capture(browser, entry) {
   }
 }
 
-function compare(before, after) {
-  const a = PNG.sync.read(before)
-  const b = PNG.sync.read(after)
+function decode(bytes, source) {
+  try {
+    return PNG.sync.read(bytes)
+  } catch (error) {
+    throw Error('Invalid ' + source + ' — ' + error.message, { cause: error })
+  }
+}
+
+function compare(before, after, entry) {
+  const a = decode(before, 'approved PNG ' + entry.path)
+  const b = decode(after, 'capture PNG for ' + entry.route + ' ' + entry.selector)
   if (a.width !== b.width || a.height !== b.height) {
     return { summary: a.width + '×' + a.height + ' → ' + b.width + '×' + b.height + ' px' }
   }
@@ -132,7 +140,7 @@ async function main() {
           continue
         }
         const before = await readFile(entry.path)
-        const difference = compare(before, after)
+        const difference = compare(before, after, entry)
         if (!difference) {
           console.log('OK', entry.label)
           continue
@@ -149,7 +157,8 @@ async function main() {
         const { summary, preview } = difference
         if (preview) await writeFile(join(dir, 'diff.png'), preview)
         await writeFile(join(dir, 'report.md'), [
-          '# Screenshot drift', '', entry.label, '',
+          // Keep source Markdown literal so relative links cannot target the artifact directory.
+          '# Screenshot drift', '', '    ' + entry.label, '',
           entry.route + ' · ' + entry.selector, '', summary, '',
           details.join('\n\n'), '',
           ...(preview ? ['![Changed pixels in magenta](diff.png)', ''] : []),

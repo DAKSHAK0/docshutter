@@ -38,20 +38,22 @@ test('changed button reports the current step and preserves the approved PNG', t
   const image = join(cwd, 'docs/export.png')
   const approved = readFileSync(image)
   writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
-  writeFileSync(doc, '\n' + readFileSync(doc, 'utf8'))
-  const label = 'docs/export.md:5 2. Choose **Export CSV** to download the weekly report.'
+  const step = readFileSync(doc, 'utf8').replace('**Export CSV**', '[Export CSV](export.md#export-a-report)')
+  writeFileSync(doc, '\n' + step)
+  const label = 'docs/export.md:5 2. Choose [Export CSV](export.md#export-a-report) to download the weekly report.'
   const log = run(1)
   assert.ok(log.includes('DRIFT ' + label))
   assert.match(log, /[1-9]\d* pixels changed/)
   assert.match(log, /::error file=docs\/export.md,line=5,title=Screenshot drift::2. Choose/)
   const root = join(cwd, 'drift-results')
   const dir = join(root, readdirSync(root)[0], 'docs/export')
-  assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes(label))
+  const report = readFileSync(join(dir, 'report.md'), 'utf8')
+  assert.ok(report.includes('\n\n    ' + label + '\n\n'))
   assert.deepEqual(readFileSync(image), approved)
   assert.deepEqual(readFileSync(join(dir, 'before.png')), approved)
   const current = readFileSync(join(dir, 'after.png'))
   assert.ok(log.includes('/diff.png'))
-  assert.ok(readFileSync(join(dir, 'report.md'), 'utf8').includes('](diff.png)'))
+  assert.ok(report.includes('](diff.png)'))
   const diff = PNG.sync.read(readFileSync(join(dir, 'diff.png')))
   const before = PNG.sync.read(approved)
   const after = PNG.sync.read(current)
@@ -150,4 +152,15 @@ test('local and CI reports identify the renderer without exposing paths or envir
     if (previous) assert.equal(report, previous)
     previous = report
   }
+})
+
+test('a corrupt approval identifies the PNG and step without producing a drift report', t => {
+  const { cwd, run } = fixture(t)
+  const image = join(cwd, 'docs/export.png')
+  writeFileSync(image, 'not an image')
+  const log = run(2)
+  assert.ok(log.includes('ERROR docs/export.md:4 '))
+  assert.ok(log.includes('Invalid approved PNG docs/export.png'))
+  assert.equal(readFileSync(image, 'utf8'), 'not an image')
+  assert.ok(!existsSync(join(cwd, 'drift-results')))
 })
