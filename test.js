@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PNG } from 'pngjs'
 
-function fixture(t) {
+function fixture(t, env = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'docs-drift-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   for (const path of ['docs', 'site', 'screenshots.json']) {
@@ -16,7 +16,7 @@ function fixture(t) {
     cwd,
     run(status, ...args) {
       const result = spawnSync(process.execPath, [resolve('cli.js'), ...args], {
-        cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true' }
+        cwd, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', ...env }
       })
       const log = result.stdout + result.stderr
       assert.equal(result.status, status, log)
@@ -127,4 +127,27 @@ test('a later capture error leaves earlier approvals intact', t => {
   assert.match(log, /missing\.html/)
   assert.ok(readFileSync(image).equals(approved))
   assert.doesNotMatch(log, /APPROVED/)
+})
+
+test('local and CI reports identify the renderer without exposing paths or environment', t => {
+  const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
+  const image = workflow.match(/container: (node:[^\s]+)/)[1]
+  let previous
+  for (const mode of ['false', 'true']) {
+    const { cwd, run } = fixture(t, { GITHUB_ACTIONS: mode, EXTRA_INFO: 'private-marker-' + mode })
+    const html = join(cwd, 'site/reports.html')
+    writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+    const log = run(1)
+    const path = log.match(/drift-results\/\S+\/report\.md/)[0]
+    const report = readFileSync(join(cwd, path), 'utf8')
+    assert.match(report, /Current capture · Chromium [0-9]+(?:\.[0-9]+){3} · .* · 1024×720 @ 1× · en-US · UTC/)
+    assert.ok(report.includes('CI reference · ' + image))
+    assert.match(report, /Liberation Sans files vs CI · Regular (matches|differs|unverified), Bold (matches|differs|unverified)/)
+    assert.equal(log.includes('Current capture · Chromium'), mode === 'true')
+    for (const value of [cwd, process.cwd(), 'private-marker-', process.env.HOME]) {
+      if (value && value.length > 1) assert.ok(!(report + log).includes(value))
+    }
+    if (previous) assert.equal(report, previous)
+    previous = report
+  }
 })

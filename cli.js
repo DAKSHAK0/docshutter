@@ -1,9 +1,45 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 
 const origin = 'http://fixture.test'
+
+const pageOptions = {
+  viewport: { width: 1024, height: 720 }, deviceScaleFactor: 1,
+  locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce',
+  javaScriptEnabled: false, serviceWorkers: 'block'
+}
+// Only emit fixed fields. Missing diagnostic inputs must never mask a drift.
+async function rendererDetails(browser) {
+  const { viewport, deviceScaleFactor, locale, timezoneId } = pageOptions
+  let os = process.platform
+  if (os === 'linux') {
+    const release = await readFile('/etc/os-release', 'utf8').catch(() => '')
+    const distro = release.match(/^ID="?(debian|ubuntu)"?$/m)?.[1]
+    const version = release.match(/^VERSION_ID="?([0-9.]+)"?$/m)?.[1]
+    if (distro && version) os = distro + ' ' + version
+  }
+  const workflow = await readFile(new URL('./.github/workflows/check.yml', import.meta.url), 'utf8')
+    .catch(() => '')
+  const image = workflow.match(/^ +container: (node:[\w.-]+@sha256:[a-f0-9]{64})$/m)?.[1]
+  const fonts = await Promise.all(['Regular', 'Bold'].map(async weight => {
+    const name = 'LiberationSans-' + weight + '.ttf'
+    const expected = workflow.split(/\r?\n/).find(line => line.trim().endsWith('  ' + name))
+      ?.trim().split(' ')[0]
+    const bytes = await readFile('/usr/share/fonts/truetype/liberation/' + name).catch(() => null)
+    if (!bytes || !expected) return weight + ' unverified'
+    const actual = createHash('sha256').update(bytes).digest('hex')
+    return weight + (actual === expected ? ' matches' : ' differs')
+  }))
+  return [
+    'Current capture · Chromium ' + browser.version() + ' · ' + os + ' ' + process.arch +
+      ' · ' + viewport.width + '×' + viewport.height + ' @ ' + deviceScaleFactor + '× · ' + locale + ' · ' + timezoneId,
+    'Liberation Sans files vs CI · ' + fonts.join(', '),
+    'CI reference · ' + (image || 'unavailable')
+  ]
+}
 
 async function locate({ doc, image, route, selector }) {
   if (!/^docs\/[\w-]+\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
@@ -26,11 +62,7 @@ async function locate({ doc, image, route, selector }) {
 
 async function capture(browser, entry) {
   const html = await readFile('site' + entry.route)
-  const page = await browser.newPage({
-    viewport: { width: 1024, height: 720 }, deviceScaleFactor: 1,
-    locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce',
-    javaScriptEnabled: false, serviceWorkers: 'block'
-  })
+  const page = await browser.newPage(pageOptions)
   try {
     const url = origin + entry.route
     await page.route('**/*', route => route.request().url() === url
@@ -86,8 +118,12 @@ async function main() {
   if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
   const browser = await chromium.launch()
   const approvals = []
-  let output
+  let output, details
   try {
+    if (process.env.GITHUB_ACTIONS === 'true' && !args.length) {
+      details = await rendererDetails(browser)
+      console.log(details.join('\n'))
+    }
     for (const entry of entries) {
       try {
         const after = await capture(browser, entry)
@@ -101,6 +137,7 @@ async function main() {
           console.log('OK', entry.label)
           continue
         }
+        details ??= await rendererDetails(browser)
         if (!output) {
           await mkdir('drift-results', { recursive: true })
           output = await mkdtemp('drift-results/run-')
@@ -114,6 +151,7 @@ async function main() {
         await writeFile(join(dir, 'report.md'), [
           '# Screenshot drift', '', entry.label, '',
           entry.route + ' · ' + entry.selector, '', summary, '',
+          details.join('\n\n'), '',
           ...(preview ? ['![Changed pixels in magenta](diff.png)', ''] : []),
           '![Approved](before.png)', '', '![Current](after.png)', ''
         ].join('\n'))

@@ -60,6 +60,14 @@ npm run check
 
 ## Match the CI renderer
 
+Drift reports and GitHub Actions logs show the current Chromium version,
+OS and architecture, viewport, scale, locale and timezone. Compare these
+with a passing CI log before approving unexpected drift. The CI image digest
+is a reference from the workflow, not proof of where a PNG was captured.
+The two Liberation Sans checks compare files at Debian's standard paths
+against CI checksums. “Unverified” means a file or checksum was unavailable.
+These checks cannot tell which font Chromium selected for a particular glyph.
+
 For pixel-exact checks and approvals, use the pinned Linux x86-64 Node 24
 Debian 13 image from the workflow. Playwright installs Liberation Sans 2.1.5
 through Debian and the Chromium headless shell selected by the npm lockfile.
