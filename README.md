@@ -42,6 +42,7 @@ Expected exit code **1**. The run directory suffix and pixel count can vary.
 DRIFT docs/export.md:4 2. Choose **Export CSV** to download the weekly report. — 1997 pixels changed
   drift-results/run-ABC123/docs/export/before.png drift-results/run-ABC123/docs/export/after.png
   drift-results/run-ABC123/docs/export/diff.png
+  drift-results/run-ABC123/docs/export/report.md
 ```
 
 Open `report.md` beside the images in a Markdown viewer. For equal-sized
@@ -80,7 +81,9 @@ Never approve simply to clear a platform mismatch.
 
 ## Map another screenshot
 
-Add an object to the array in [screenshots.json](screenshots.json).
+The existing [screenshots.json](screenshots.json) entry is shown below.
+For another capture, append an object with a distinct PNG filename and use
+that same filename in the corresponding Markdown image.
 
 ```json
 {
@@ -101,9 +104,10 @@ step from the line immediately above the unique image in [the guide](docs/export
 ```
 
 Run `npm run check -- --approve` only after reviewing intentional changes.
-It creates or overwrites **all** configured PNGs in sequence, even if a later
-capture fails. Review each image and update the prose separately. Normal checks
-never update approved files.
+The CLI captures every screenshot in memory before writing any approvals.
+A failed capture leaves every baseline intact. Successful captures are written
+in sequence, so a disk write error may still leave partial updates. Review
+each image and update the prose separately. Normal checks never update approvals.
 
 ## CI and limits
 

@@ -93,3 +93,38 @@ test('layout-only drift reports the resized crop at the original step', t => {
   assert.ok(!log.includes('/diff.png'))
   assert.match(log, /472×(\d+) → 512×\1 px/)
 })
+
+test('a one-bit alpha change marks only the final pixel and prints the report path', t => {
+  const { cwd, run } = fixture(t)
+  const image = join(cwd, 'docs/export.png')
+  const png = PNG.sync.read(readFileSync(image))
+  png.data[png.data.length - 1] ^= 1
+  writeFileSync(image, PNG.sync.write(png))
+  const log = run(1)
+  assert.match(log, /— 1 pixel changed/)
+  const report = log.match(/drift-results\/\S+\/report\.md/)?.[0]
+  assert.ok(report)
+  assert.match(readFileSync(join(cwd, report), 'utf8'), /1 pixel changed/)
+  const { data } = PNG.sync.read(readFileSync(join(cwd, report, '..', 'diff.png')))
+  assert.equal(data.readUInt32BE(data.length - 4), 0xff0080ff)
+  for (let i = 0; i < data.length - 4; i += 4) {
+    assert.notEqual(data.readUInt32BE(i), 0xff0080ff)
+  }
+})
+
+test('a later capture error leaves earlier approvals intact', t => {
+  const { cwd, run } = fixture(t)
+  const image = join(cwd, 'docs/export.png')
+  const approved = readFileSync(image)
+  const html = join(cwd, 'site/reports.html')
+  writeFileSync(html, readFileSync(html, 'utf8').replace('Export CSV', 'Download CSV'))
+  const config = join(cwd, 'screenshots.json')
+  const [first] = JSON.parse(readFileSync(config, 'utf8'))
+  const second = { ...first, route: '/missing.html', image: 'second.png' }
+  writeFileSync(config, JSON.stringify([first, second]))
+  writeFileSync(join(cwd, first.doc), '3. Verify.\n   ![Result](second.png)\n', { flag: 'a' })
+  const log = run(2, '--approve')
+  assert.match(log, /missing\.html/)
+  assert.ok(readFileSync(image).equals(approved))
+  assert.doesNotMatch(log, /APPROVED/)
+})

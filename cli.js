@@ -64,7 +64,7 @@ function compare(before, after) {
       a.data.fill(gray, i, i + 3)
     }
   }
-  return { summary: changed + ' pixels changed', preview: PNG.sync.write(a) }
+  return { summary: changed === 1 ? '1 pixel changed' : changed + ' pixels changed', preview: PNG.sync.write(a) }
 }
 
 function annotate(entry, difference) {
@@ -85,14 +85,14 @@ async function main() {
   const entries = await Promise.all(config.map(locate))
   if (new Set(entries.map(e => e.path)).size !== entries.length) throw Error('Duplicate PNG path')
   const browser = await chromium.launch()
+  const approvals = []
   let output
   try {
     for (const entry of entries) {
       try {
         const after = await capture(browser, entry)
         if (args.length) {
-          await writeFile(entry.path, after)
-          console.log('APPROVED', entry.path)
+          approvals.push({ path: entry.path, after })
           continue
         }
         const before = await readFile(entry.path)
@@ -119,6 +119,7 @@ async function main() {
         ].join('\n'))
         console.log('DRIFT', entry.label, '—', summary, '\n ', dir + '/before.png', dir + '/after.png')
         if (preview) console.log(' ', dir + '/diff.png')
+        console.log(' ', dir + '/report.md')
         if (process.env.GITHUB_ACTIONS === 'true') annotate(entry, summary)
         process.exitCode ||= 1
       } catch (error) {
@@ -128,6 +129,12 @@ async function main() {
     }
   } finally {
     await browser.close()
+  }
+  // A failed capture must leave every approved image untouched.
+  if (process.exitCode) return
+  for (const { path, after } of approvals) {
+    await writeFile(path, after)
+    console.log('APPROVED', path)
   }
 }
 
