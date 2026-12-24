@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
+import { initialize } from './initialize.js'
 
 const origin = 'http://fixture.test'
 
@@ -166,8 +167,7 @@ async function main() {
       try {
         const after = await capture(browser, entry)
         if (init) {
-          // Exclusive creation also protects an approval added during capture.
-          await writeFile(entry.path, after, { flag: 'wx' })
+          await initialize(entry.path, after)
           console.log('CREATED', entry.path)
           continue
         }

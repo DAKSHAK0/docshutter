@@ -132,6 +132,12 @@ The first command captures only that mapping and refuses to overwrite an
 existing file. Review the new PNG before committing it. The second command
 checks every mapping, including any unrelated drift.
 
+Initialization verifies a private copy before publishing it with a hard link.
+Use a filesystem that supports hard links. If two initializations race, only
+one can create the baseline. If interrupted, check the destination and retry
+`--init` if it is absent. A forced stop can leave a hidden `.docshutter-init-*`
+directory beside the guide. It is ignored and does not block retries.
+
 ### Replace all baselines
 
 Run `npm run check -- --approve` only after reviewing intentional changes.

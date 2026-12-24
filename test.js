@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { PNG } from 'pngjs'
+import fs from 'node:fs/promises'
+import { initialize } from './initialize.js'
 
 function fixture(t, env = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'docs-drift-'))
@@ -235,4 +237,44 @@ test('approval rejects parent traversal and linked guide directories', t => {
   symlinkSync(join(cwd, 'docs'), join(cwd, 'docs/Linked Guide'), 'junction')
   writeFileSync(config, JSON.stringify([{ ...base, doc: 'docs/Linked Guide/export.md' }]))
   assert.match(run(2, '--approve'), /Symbolic link/)
+})
+
+test('failed and truncated staging writes leave no approval and allow retry', async t => {
+  const { cwd } = fixture(t)
+  const dir = join(cwd, 'docs')
+  const target = join(dir, 'new.png')
+  const bytes = readFileSync(join(dir, 'export.png'))
+  const original = readdirSync(dir)
+  const write = fs.writeFile
+  for (const fail of [true, false]) {
+    const hook = t.mock.method(fs, 'writeFile', async (path, data, options) => {
+      await write(path, data.subarray(0, 32), options)
+      assert.ok(!existsSync(target))
+      if (fail) throw Error('simulated disk failure')
+    })
+    await assert.rejects(initialize(target, bytes), fail ? /disk failure/ : /Incomplete staged PNG/)
+    hook.mock.restore()
+    assert.deepEqual(readdirSync(dir), original)
+  }
+  await assert.rejects(initialize(target, bytes.subarray(0, 32)))
+  assert.deepEqual(readdirSync(dir), original)
+  await initialize(target, bytes)
+  assert.deepEqual(readFileSync(target), bytes)
+})
+
+test('two initializers publish exactly one complete winner', async t => {
+  const { cwd } = fixture(t)
+  const dir = join(cwd, 'docs')
+  const target = join(dir, 'race.png')
+  const candidates = [0, 255].map(red => {
+    const png = new PNG({ width: 1, height: 1 })
+    png.data.set([red, 0, 255 - red, 255])
+    return PNG.sync.write(png)
+  })
+  const results = await Promise.allSettled(candidates.map(bytes => initialize(target, bytes)))
+  const winner = results.findIndex(result => result.status === 'fulfilled')
+  assert.notEqual(winner, -1)
+  assert.equal(results[1 - winner].reason?.code, 'EEXIST')
+  assert.deepEqual(readFileSync(target), candidates[winner])
+  assert.ok(!readdirSync(dir).some(name => name.startsWith('.docshutter-init-')))
 })
