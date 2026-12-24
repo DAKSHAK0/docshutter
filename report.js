@@ -74,18 +74,8 @@ summary { cursor: pointer; font-weight: 600 }
 // ATX headings in source order. Keep line numbers to disambiguate repeated titles.
 export function sectionAt(lines, stepLine) {
   const headings = []
-  let fence
   for (let i = 0; i < stepLine - 1; i++) {
     const line = lines[i]
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
-    if (fence) {
-      if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined
-      continue
-    }
-    if (marker) {
-      fence = marker[1]
-      continue
-    }
     const heading = line.match(/^ {0,3}(#{1,6})(?=\s|$)(.*)$/)
     if (!heading) continue
     const level = heading[1].length

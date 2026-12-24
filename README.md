@@ -206,8 +206,12 @@ each image and update the prose separately. Normal checks never update approvals
   `docs/` also allow spaces between words. Use forward slashes. Guide and PNG
   paths must not contain symbolic links or parent-directory references.
   Use one PNG per mapping. The line matcher expects a single numbered step
-  and a standalone image as above. It does not parse Markdown fences or
-  interpret prose. Changes outside the selected element can go unnoticed.
+  and a standalone image as above. Top-level backtick and tilde fences
+  (up to three leading spaces) hide example images and headings from the
+  checker. An unclosed fence hides the rest of the guide. Two matching
+  images outside fences still fail validation. Nested Markdown containers
+  and indented code blocks are outside this line matcher’s scope.
+  Changes outside the selected element can go unnoticed.
 
 ## License
 

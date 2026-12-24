@@ -385,3 +385,33 @@ test('PR summary maps changes to exact sections and portable assets across guide
     assert.ok(report.includes(folder === 'docs/export' ? 'docs/export.md:4' : doc + ':10'))
   }
 })
+
+test('fenced examples do not change the real step, its section or duplicate checks', t => {
+  const { cwd, run } = fixture(t)
+  const doc = join(cwd, 'docs/export.md')
+  const example = ['# Fake heading', '1. Example.', '   ![Example](export.png)']
+  const lines = [
+    '# Export a report', '   ````md', '```', '~~~~', ...example, '`````  ',
+    '~~~markdown', '~~~ more text', ...example, '   ~~~',
+    '2. Choose Export CSV.', '   ![Real](export.png)'
+  ]
+  writeFileSync(doc, lines.join('\r\n'))
+  const page = join(cwd, 'site/reports.html')
+  writeFileSync(page, readFileSync(page, 'utf8').replace('Export CSV', 'Download CSV'))
+  const log = run(1)
+  assert.match(log, /::error file=docs\/export.md,line=15,title=Screenshot drift::2. Choose/)
+  const summary = readFileSync(join(cwd, log.match(/PR summary (.+)/)[1]), 'utf8')
+  assert.ok(summary.includes('Export a report (line 1)'))
+  assert.doesNotMatch(summary, /Fake heading/)
+  writeFileSync(doc, [...lines, ...example].join('\n'))
+  assert.match(run(2, '--approve'), /expected one export.png/)
+})
+
+test('a fenced-only screenshot cannot authorize an approval, even without a closing fence', t => {
+  const { cwd, run } = fixture(t)
+  const doc = join(cwd, 'docs/export.md')
+  for (const fence of ['```', '~~~']) {
+    writeFileSync(doc, [fence + 'md', '1. Example.', '   ![Example](export.png)'].join('\n'))
+    assert.match(run(2, '--approve'), /expected one export.png/)
+  }
+})

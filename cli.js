@@ -50,6 +50,22 @@ async function rejectLink(path, optional = false) {
   if (stat?.isSymbolicLink()) throw Error('Symbolic link in screenshot mapping: ' + path)
 }
 
+// Preserve source line numbers and adjacency for both image and heading lookup.
+function guideLines(markdown) {
+  let fence
+  return markdown.split(/\r?\n/).map(line => {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (marker && marker[1].startsWith(fence) && /^[ \t]*$/.test(marker[2])) fence = undefined
+      return ''
+    }
+    // A backtick fence cannot have a backtick in its info string.
+    if (!marker || (marker[1][0] === '`' && marker[2].includes('`'))) return line
+    fence = marker[1]
+    return ''
+  })
+}
+
 async function locate({ doc, image, route, selector }) {
   if (typeof doc !== 'string' || !/^docs\/[\w-]+(?:[ /][\w-]+)*\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
       !/^\/[\w-]+\.html$/.test(route) || typeof selector !== 'string' || !selector.trim()) {
@@ -63,7 +79,7 @@ async function locate({ doc, image, route, selector }) {
   }
   const path = posix.join(posix.dirname(doc), image)
   await rejectLink(path, true)
-  const lines = (await readFile(doc, 'utf8')).split(/\r?\n/)
+  const lines = guideLines(await readFile(doc, 'utf8'))
   const matches = []
   for (const [i, line] of lines.entries()) {
     if (line.trim().match(/^!\[[^\]]*\]\(([^)]+)\)$/)?.[1] === image) matches.push(i)
