@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, symlinkSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -195,4 +195,44 @@ test('first run explains how to initialize only the missing approval', t => {
   const mixed = run(1)
   assert.ok(mixed.includes('DRIFT docs/export.md:4 '))
   assert.ok(mixed.includes('OK docs/export.md:6 '))
+})
+
+test('nested guides initialize one missing image and report the other with a quoted command', t => {
+  const { cwd, run } = fixture(t)
+  const dir = 'docs/Getting Started'
+  const doc = dir + '/Export Guide.md'
+  mkdirSync(join(cwd, dir))
+  writeFileSync(join(cwd, doc), '1. Open.\n   ![Open](one.png)\n2. Export.\n   ![Export](two.png)\n')
+  const config = join(cwd, 'screenshots.json')
+  const [base] = JSON.parse(readFileSync(config, 'utf8'))
+  const entries = ['one.png', 'two.png'].map(image => ({ ...base, doc, image }))
+  writeFileSync(config, JSON.stringify([base, ...entries]))
+  const original = readFileSync(join(cwd, 'docs/export.png'))
+  const first = dir + '/one.png'
+  const second = dir + '/two.png'
+  const missing = run(2)
+  for (const path of [first, second]) {
+    assert.ok(missing.includes('npm run check -- --init "' + path + '"'))
+  }
+  run(0, '--init', first)
+  const partial = run(2)
+  assert.ok(partial.includes('OK ' + doc + ':1 '))
+  assert.ok(partial.includes('ERROR ' + doc + ':3 '))
+  assert.ok(partial.includes('Missing baseline ' + second))
+  assert.ok(!existsSync(join(cwd, second)))
+  assert.deepEqual(readFileSync(join(cwd, first)), original)
+  assert.deepEqual(readFileSync(join(cwd, 'docs/export.png')), original)
+  run(0, '--init', second)
+  run(0)
+})
+
+test('approval rejects parent traversal and linked guide directories', t => {
+  const { cwd, run } = fixture(t)
+  const config = join(cwd, 'screenshots.json')
+  const [base] = JSON.parse(readFileSync(config, 'utf8'))
+  writeFileSync(config, JSON.stringify([{ ...base, doc: 'docs/../docs/export.md' }]))
+  assert.match(run(2, '--approve'), /Invalid screenshot entry/)
+  symlinkSync(join(cwd, 'docs'), join(cwd, 'docs/Linked Guide'), 'junction')
+  writeFileSync(config, JSON.stringify([{ ...base, doc: 'docs/Linked Guide/export.md' }]))
+  assert.match(run(2, '--approve'), /Symbolic link/)
 })

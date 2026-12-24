@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { dirname, join, posix } from 'node:path'
+import { join, posix } from 'node:path'
 import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 
@@ -41,11 +41,26 @@ async function rendererDetails(browser) {
   ]
 }
 
+async function rejectLink(path, optional = false) {
+  const stat = await lstat(path).catch(error => {
+    if (!optional || error.code !== 'ENOENT') throw error
+  })
+  if (stat?.isSymbolicLink()) throw Error('Symbolic link in screenshot mapping: ' + path)
+}
+
 async function locate({ doc, image, route, selector }) {
-  if (!/^docs\/[\w-]+\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
+  if (typeof doc !== 'string' || !/^docs\/[\w-]+(?:[ /][\w-]+)*\.md$/.test(doc) || !/^[\w-]+\.png$/.test(image) ||
       !/^\/[\w-]+\.html$/.test(route) || typeof selector !== 'string' || !selector.trim()) {
     throw Error('Invalid screenshot entry: ' + JSON.stringify({ doc, image, route, selector }))
   }
+  // Check each component before descending into a nested guide.
+  let current = ''
+  for (const part of doc.split('/')) {
+    current = posix.join(current, part)
+    await rejectLink(current)
+  }
+  const path = posix.join(posix.dirname(doc), image)
+  await rejectLink(path, true)
   const lines = (await readFile(doc, 'utf8')).split(/\r?\n/)
   const matches = []
   for (const [i, line] of lines.entries()) {
@@ -57,7 +72,7 @@ async function locate({ doc, image, route, selector }) {
     throw Error(doc + ': expected one ' + image + ' directly below a numbered step')
   }
   // The zero-based image index equals the one-based preceding step line.
-  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path: posix.join(dirname(doc), image), route, selector }
+  return { doc, line: index, step, label: doc + ':' + index + ' ' + step, path, route, selector }
 }
 
 async function capture(browser, entry) {
@@ -120,8 +135,9 @@ async function readBaseline(path) {
     return await readFile(path)
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
+    const target = path.includes(' ') ? '"' + path + '"' : path
     throw Error('Missing baseline ' + path + '. Restore a previous approval from version control. ' +
-      'For a new image, run npm run check -- --init ' + path)
+      'For a new image, run npm run check -- --init ' + target)
   }
 }
 

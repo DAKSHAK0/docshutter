@@ -112,6 +112,11 @@ step from the line immediately above the unique image in [the guide](docs/export
    ![Weekly report export controls](export.png)
 ```
 
+Guides can live in nested directories such as
+`docs/Getting Started/Export Guide.md`. Keep the PNG beside the guide.
+Quote paths containing spaces, for example
+`npm run check -- --init "docs/Getting Started/export.png"`.
+
 ### Create a missing baseline
 
 A missing PNG exits with code 2. Restore a previously approved image from
@@ -150,7 +155,9 @@ each image and update the prose separately. Normal checks never update approvals
   and other network requests are aborted. Use trusted, self-contained static
   HTML with inline styles. No login flows, live sites or remote assets.
 - Only configured entries are checked. Filenames use letters, numbers, hyphens
-  and underscores with lowercase extensions in the fixed directories shown.
+  and underscores with lowercase extensions. Guide names and folders under
+  `docs/` also allow spaces between words. Use forward slashes. Guide and PNG
+  paths must not contain symbolic links or parent-directory references.
   Use one PNG per mapping. The line matcher expects a single numbered step
   and a standalone image as above. It does not parse Markdown fences or
   interpret prose. Changes outside the selected element can go unnoticed.
