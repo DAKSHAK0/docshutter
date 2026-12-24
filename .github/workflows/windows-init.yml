@@ -1,0 +1,34 @@
+name: Windows baseline initialization
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-init.yml
+      - init-portability.test.js
+      - cli.js
+      - initialize.js
+      - package*.json
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  init:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /cli.js
+            /initialize.js
+            /init-portability.test.js
+            /package.json
+            /package-lock.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install chromium --only-shell
+      - run: node --test init-portability.test.js
